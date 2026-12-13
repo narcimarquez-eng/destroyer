@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "titulo": "Destroyer 3D",
+  "maquinas": [
+    {
+      "id": "hs8100",
+      "nombre": "Liebherr HS 8100.2",
+      "subtitulo": "Grúa de bola de demolición · 100 t",
+      "archivo": "./grua_hs8100_bola.glb",
+      "tipo": "bola",
+      "masaToneladas": 105,
+      "alturaPluma": 24.8,
+      "radioImpacto": 14.5,
+      "velocidadAvance": 7.8,
+      "velocidadGiro": 1.15,
+      "velocidadTorreta": 1.15,
+      "potencia": 1.4,
+      "escala": 1.0,
+      "descripcion": "Bola maciza suspendida en cable con péndulo 3D real. Gira la torreta (Q/E) o carga un latigazo con Espacio para derribar fachadas enteras."
+    },
+    {
+      "id": "r980",
+      "nombre": "Liebherr R 980 Demolition",
+      "subtitulo": "Brazo alto 42 m · Cizalla hidráulica",
+      "archivo": "./demoledora_r980.glb",
+      "tipo": "cizalla",
+      "masaToneladas": 118,
+      "alturaPluma": 26.3,
+      "radioImpacto": 10.5,
+      "velocidadAvance": 6.8,
+      "velocidadGiro": 1.05,
+      "velocidadTorreta": 1.3,
+      "potencia": 1.18,
+      "escala": 1.0,
+      "descripcion": "Excavadora de demolición en altura con brazo articulado inclinable (R/F) y cizalla hidráulica continua (Espacio / clic)."
+    }
+  ],
+  "objetivos": [
+    {
+      "id": "camp-nou",
+      "nombre": "Spotify Camp Nou",
+      "ciudad": "Barcelona",
+      "archivo": "./camp_nou_spotify.glb",
+      "entorno": "barcelona",
+      "anchoObjetivo": 295,
+      "escala": 1.0,
+      "rotY": 0,
+      "ocultar": [],
+      "spawnMaquina": [0, 0, 174],
+      "rotMaquina": 3.14159265,
+      "materialBase": "Hormigón armado, gradas y cubierta tensada",
+      "descripcion": "Estadio del FC Barcelona reconstruido en 3D en la explanada de Les Corts, rodeado de manzanas del Ensanche barcelonés."
+    },
+    {
+      "id": "bernabeu",
+      "nombre": "Estadio Santiago Bernabéu",
+      "ciudad": "Madrid",
+      "archivo": "./santiago.glb",
+      "entorno": "madrid",
+      "anchoObjetivo": 245,
+      "escala": 1.0,
+      "rotY": 0,
+      "ocultar": [],
+      "spawnMaquina": [0, 0, 156],
+      "rotMaquina": 3.14159265,
+      "materialBase": "Lamás de acero, estructura metálica y videomarcador 360°",
+      "descripcion": "Estadio del Real Madrid en pleno Paseo de la Castellana, flanqueado por bloques de Chamartín y torres acristaladas."
+    },
+    {
+      "id": "iglesia-granada",
+      "nombre": "Iglesia de Ntra. Sra. de la Granada",
+      "ciudad": "Moguer",
+      "archivo": "./iglesia_granada_moguer.glb",
+      "entorno": "moguer",
+      "anchoObjetivo": 58,
+      "escala": 1.0,
+      "rotY": -0.90863,
+      "moguerCentro": [111.57, 1.74],
+      "ocultar": ["IG_Plaza", "IG_Palmera", "IG_Farola"],
+      "spawnMaquina": [0, 0, 56],
+      "rotMaquina": 3.14159265,
+      "materialBase": "Ladrillo mudéjar, cal andaluza y torre campanario",
+      "descripcion": "Parroquia monumental de Moguer levantada sobre el callejero real de casas blancas, adoquines y plaza de Montemayor."
+    },
+    {
+      "id": "santa-clara",
+      "nombre": "Monasterio de Santa Clara",
+      "ciudad": "Moguer",
+      "archivo": "./monasterio_santa_clara_moguer.glb",
+      "entorno": "moguer",
+      "anchoObjetivo": 88,
+      "escala": 1.0,
+      "rotY": 0.18,
+      "moguerCentro": [-292.7, -18.1],
+      "ocultar": [],
+      "spawnMaquina": [0, 0, 62],
+      "rotMaquina": 3.14159265,
+      "materialBase": "Tapial medieval, claustro de las Madres y espadañas",
+      "descripcion": "Conjunto monástico del siglo XIV asentado en el trazado real de Moguer, con su entorno urbano de casas destruibles."
+    }
+  ]
+}

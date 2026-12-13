@@ -1,0 +1,10 @@
+{
+  "name": "destroyer-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Juego 3D de demolición con Liebherr HS 8100.2 y R 980 sobre estadios, monumentos de Moguer y modelos GLB personalizados",
+  "scripts": {
+    "start": "node scripts/servidor.mjs"
+  }
+}
