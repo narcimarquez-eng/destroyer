@@ -11,8 +11,8 @@ Aplicación web 3D de demolición interactiva desarrollada con Three.js y físic
 ### Escenarios y entornos reales
 - **Spotify Camp Nou (Barcelona)**: estadio completo rodeado de la explanada de Les Corts, avenidas, palmeras y manzanas del Ensanche.
 - **Estadio Santiago Bernabéu (Madrid)**: estadio envuelto en el Paseo de la Castellana, Chamartín y rascacielos de cristal.
-- **Iglesia de Ntra. Sra. de la Granada (Moguer)**: situada en el trazado real de calles y casas blancas de Moguer, con edificios cercanos también destruibles.
-- **Monasterio de Santa Clara (Moguer)**: conjunto histórico integrado en el casco urbano real de Moguer.
+- **Iglesia de Ntra. Sra. de la Granada (Moguer)**: ubicada exactamente en la Plaza de la Iglesia dentro del casco urbano real de **Moguer 3D** en streaming (relieve MDT real, ortofoto, calles de adoquín/asfalto/bordillo, fachadas fotográficas HD con balcones y rejas 3D, vegetación y horizonte lejano, con respaldo offline automático).
+- **Monasterio de Santa Clara (Moguer)**: emplazado en su solar catastral real junto a la Plaza de las Monjas (con el otro monumento visible a lo lejos en su ubicación verdadera y físicas adaptadas a las pendientes de Moguer).
 
 ### Añade cualquier edificio o monumento `.glb`
 - **Desde el repositorio**: coloca cualquier archivo `.glb` en la raíz del proyecto o dentro de la carpeta `modelos/`. Se detecta automáticamente al arrancar (`GET /api/modelos` en local o mediante la API del repositorio en GitHub Pages).

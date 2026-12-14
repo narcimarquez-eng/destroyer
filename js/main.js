@@ -153,6 +153,7 @@ class DestroyerApp {
     sun.shadow.camera.bottom = -d;
     sun.shadow.bias = -0.0005;
     this.scene.add(sun);
+    this.scene.add(sun.target);
     this.sol = sun;
 
     const fill = new THREE.DirectionalLight(0xbcd8f8, 0.55);
@@ -186,7 +187,7 @@ class DestroyerApp {
     this.escalaMaquina = nuevo;
 
     if (this.maquina) {
-      this.maquina.setEscala(nuevo, this.edificio);
+      this.maquina.setEscala(nuevo, this.edificio, this.entorno?.getAlturaSuelo || null);
     }
     if (nuevo > anterior) {
       this.orbitDist = Math.max(this.orbitDist, Math.min(130, this.orbitDist * 1.32));
@@ -233,12 +234,26 @@ class DestroyerApp {
       this._actualizarProgresoCarga(60, `Construyendo entorno urbano de ${obj.ciudad}…`);
 
       // Calcular posición de aparición segura sin tocar fachadas
-      const spawnX = Number(obj.spawnMaquina?.[0]) || 0;
-      const margenHerramienta = (maqCfg.tipo === 'cizalla' ? 30 : 22) * this.escalaMaquina;
-      const spawnZ = Math.max(
-        Number(obj.spawnMaquina?.[2]) || 48,
-        Math.ceil(this.edificio.bounds.max.z + margenHerramienta)
-      );
+      let spawnX = Number(obj.spawnMaquina?.[0]) || 0;
+      let spawnZ = Number(obj.spawnMaquina?.[2]);
+      if (!Number.isFinite(spawnZ)) spawnZ = 48;
+
+      if (obj.spawnExacto) {
+        const radCol = 4.5 * this.escalaMaquina;
+        let intentos = 0;
+        while (this.edificio.colisionarCirculo(spawnX, spawnZ, radCol).hit && intentos < 10) {
+          const len = Math.hypot(spawnX, spawnZ) || 1;
+          spawnX += (spawnX / len) * 2.5;
+          spawnZ += (spawnZ / len) * 2.5;
+          intentos++;
+        }
+      } else {
+        const margenHerramienta = (maqCfg.tipo === 'cizalla' ? 30 : 22) * this.escalaMaquina;
+        spawnZ = Math.max(
+          spawnZ,
+          Math.ceil(this.edificio.bounds.max.z + margenHerramienta)
+        );
+      }
       const rotY = obj.rotMaquina !== undefined ? Number(obj.rotMaquina) : Math.PI;
 
       // 2. Construir el entorno urbano (Moguer real, Barcelona, Madrid u obra)
@@ -247,7 +262,8 @@ class DestroyerApp {
         obj.entorno,
         obj,
         this.edificio.size,
-        [spawnX, 0, spawnZ]
+        [spawnX, 0, spawnZ],
+        { renderer: this.renderer, esMovil: this.esMovil }
       );
 
       this.scene.background = new THREE.Color(this.entorno.cieloColor);
@@ -261,11 +277,18 @@ class DestroyerApp {
       this._actualizarProgresoCarga(85, `Desplegando ${maqCfg.nombre}…`);
       this.maquina = new DemolitionMachine(this.scene, maqCfg, this.efectos, this.sonido);
       await this.maquina.cargar();
-      this.maquina.colocarEn(spawnX, spawnZ, rotY);
-      this.maquina.setEscala(this.escalaMaquina, this.edificio);
+      const getAltura = this.entorno?.getAlturaSuelo || null;
+      this.maquina.colocarEn(spawnX, spawnZ, rotY, getAltura);
+      this.maquina.setEscala(this.escalaMaquina, this.edificio, getAltura);
+
+      if (this.sol) {
+        const p = this.maquina.root.position;
+        this.sol.target.position.set(p.x, p.y, p.z);
+        this.sol.position.set(p.x + 140, p.y + 220, p.z + 130);
+      }
 
       // Ajustar cámara orbital inicial mirando a máquina + objetivo
-      this.orbitYaw = 0.52;
+      this.orbitYaw = obj.spawnExacto ? Math.atan2(spawnX, spawnZ) + 0.34 : 0.52;
       this.orbitPitch = 0.34;
       const baseDist = Math.max(46, Math.min(82, Math.max(this.edificio.size.x, this.edificio.size.z) * 0.28 + 30));
       this.orbitDist = this.escalaMaquina > 1 ? Math.min(145, baseDist * 1.32) : baseDist;
@@ -301,13 +324,14 @@ class DestroyerApp {
       this.maquina = new DemolitionMachine(this.scene, maqCfg, this.efectos, this.sonido);
       await this.maquina.cargar();
 
+      const getAltura = this.entorno?.getAlturaSuelo || null;
       let safeZ = prevPos.z;
       if (this.edificio && maqCfg.tipo === 'cizalla') {
         const col = this.edificio.colisionarCirculo(prevPos.x, safeZ, 5.5 * this.escalaMaquina);
         if (col.hit) safeZ += 12 * this.escalaMaquina;
       }
-      this.maquina.colocarEn(prevPos.x, safeZ, prevYaw);
-      this.maquina.setEscala(this.escalaMaquina, this.edificio);
+      this.maquina.colocarEn(prevPos.x, safeZ, prevYaw, getAltura);
+      this.maquina.setEscala(this.escalaMaquina, this.edificio, getAltura);
       this._actualizarHudEscenario();
     } finally {
       this.transicionando = false;
@@ -404,7 +428,8 @@ class DestroyerApp {
       Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist
     );
     this.camSmoothPos.copy(posM).add(offset);
-    this.camSmoothLook.set(posM.x * 0.45, Math.min(24 * this.escalaMaquina, (this.edificio?.size.y || 24) * 0.36), posM.z * 0.35);
+    const lookY = Math.max(posM.y * 0.5, -4) + Math.min(24 * this.escalaMaquina, (this.edificio?.size.y || 24) * 0.36);
+    this.camSmoothLook.set(posM.x * 0.45, lookY, posM.z * 0.35);
     this.camera.position.copy(this.camSmoothPos);
     this.camera.lookAt(this.camSmoothLook);
   }
@@ -413,6 +438,7 @@ class DestroyerApp {
     if (!this.maquina) return;
     const s = this.escalaMaquina;
     const posM = this.maquina.root.position;
+    const getAltura = this.entorno?.getAlturaSuelo || null;
     const totalYaw = this.maquina.yaw + this.maquina.turretYaw;
     const modo = MODOS_CAMARA[this.camaraModo].id;
 
@@ -423,10 +449,13 @@ class DestroyerApp {
       const dist = this.orbitDist;
       desiredPos.set(
         posM.x + Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch) * dist,
-        Math.max(4, posM.y + Math.sin(this.orbitPitch) * dist + 5 * s),
+        Math.max(posM.y + 4, posM.y + Math.sin(this.orbitPitch) * dist + 5 * s),
         posM.z + Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch) * dist
       );
-      const bCenterY = Math.min(22 * s, (this.edificio?.size.y || 24) * 0.32 + (s - 1) * 8);
+      if (getAltura) {
+        desiredPos.y = Math.max(desiredPos.y, getAltura(desiredPos.x, desiredPos.z) + 3.5);
+      }
+      const bCenterY = Math.max(posM.y * 0.5, -6) + Math.min(22 * s, (this.edificio?.size.y || 24) * 0.32 + (s - 1) * 8);
       desiredLook.set(posM.x * 0.55, bCenterY, posM.z * 0.48);
     } else if (modo === 'cabina') {
       const atras = new THREE.Vector3(-Math.sin(totalYaw), 0, -Math.cos(totalYaw));
@@ -437,7 +466,7 @@ class DestroyerApp {
       const span = Math.max(85, Math.max(this.edificio?.size.x || 90, this.edificio?.size.z || 90) * 0.9);
       desiredPos.set(
         Math.sin(this.orbitYaw) * span * 0.85,
-        Math.max(65, (this.edificio?.size.y || 35) * 1.9),
+        Math.max(posM.y + 65, (this.edificio?.size.y || 35) * 1.9),
         Math.cos(this.orbitYaw) * span * 0.85
       );
       desiredLook.set(0, 10, 0);
@@ -445,7 +474,10 @@ class DestroyerApp {
       const lat = new THREE.Vector3(Math.cos(totalYaw), 0, -Math.sin(totalYaw));
       const toolPos = this.maquina.obtenerPosicionHerramienta();
       desiredPos.copy(posM).addScaledVector(lat, 24 * s).add(new THREE.Vector3(0, 4.2 * s, 16 * s));
-      desiredLook.copy(toolPos).multiplyScalar(0.55).add(new THREE.Vector3(0, 6 * s, 0));
+      if (getAltura) {
+        desiredPos.y = Math.max(desiredPos.y, getAltura(desiredPos.x, desiredPos.z) + 4.2 * s);
+      }
+      desiredLook.copy(toolPos).multiplyScalar(0.55).add(new THREE.Vector3(0, posM.y * 0.45 + 6 * s, 0));
     }
 
     const alpha = 1 - Math.exp(-dt * 6.5);
@@ -892,18 +924,27 @@ class DestroyerApp {
 
     if (!this.transicionando) {
       const controles = this._leerControles();
+      const getAltura = this.entorno?.getAlturaSuelo || null;
       if (this.maquina) {
-        this.maquina.update(dt, controles, this.edificio, this.entorno?.extrasDestruibles || []);
+        this.maquina.update(dt, controles, this.edificio, this.entorno?.extrasDestruibles || [], getAltura);
       }
       if (this.edificio) {
-        this.edificio.update(dt);
+        this.edificio.update(dt, getAltura);
       }
+      this.entorno?.update?.(dt, this.maquina?.root.position, this.camera);
       this._actualizarCamara(dt);
-      this.efectos.update(dt, this.camera);
+      if (this.sol && this.maquina) {
+        const posM = this.maquina.root.position;
+        const sx = Math.round(posM.x / 4) * 4;
+        const sy = Math.round(posM.y / 4) * 4;
+        const sz = Math.round(posM.z / 4) * 4;
+        this.sol.target.position.set(sx, sy, sz);
+        this.sol.position.set(sx + 140, sy + 220, sz + 130);
+      }
+      this.efectos.update(dt, this.camera, getAltura);
       this._actualizarHudDinamico();
+      this.renderer.render(this.scene, this.camera);
     }
-
-    this.renderer.render(this.scene, this.camera);
   };
 
   _crearApiPublica() {
@@ -922,6 +963,7 @@ class DestroyerApp {
           progreso: self.edificio ? self.edificio.getProgreso() : null,
           objetivosDisponibles: self.catalogo?.objetivos.map((o) => ({ id: o.id, nombre: o.nombre, ciudad: o.ciudad })),
           maquinaPos: self.maquina ? self.maquina.root.position.toArray() : null,
+          moguerInfo: self.entorno?.getInfoMoguer ? self.entorno.getInfoMoguer() : null,
         };
       },
       setEscalaMaquina: (factor) => self.setEscalaMaquina(factor),
@@ -948,7 +990,8 @@ class DestroyerApp {
         if (dir.length() > 14 * s) {
           const distStop = (self.maquina.tipo === 'bola' ? 11 : 19) * s;
           const targetBase = p.clone().addScaledVector(dir.normalize(), -distStop);
-          self.maquina.colocarEn(targetBase.x, targetBase.z, Math.atan2(p.x - targetBase.x, p.z - targetBase.z));
+          const getAltura = self.entorno?.getAlturaSuelo || null;
+          self.maquina.colocarEn(targetBase.x, targetBase.z, Math.atan2(p.x - targetBase.x, p.z - targetBase.z), getAltura);
         }
         if (self.maquina.tipo === 'bola') {
           self.maquina.dispararGolpe(p);

@@ -116,12 +116,25 @@ export class DestructibleBuilding {
     const escala = (Number(this.config.anchoObjetivo) || horizRaw) / horizRaw * (Number(this.config.escala) || 1.0);
     const rotY = Number(this.config.rotY) || 0;
 
-    // 3. Transformación de normalización: centrado en X/Z, apoyado exactamente en Y=0
+    // 3. Transformación de normalización: exacta si viene en catálogo, o centrada en X/Z sobre Y=0
     const matNorm = new THREE.Matrix4();
-    const mTransOrigin = new THREE.Matrix4().makeTranslation(-centerRaw.x, -boxRaw.min.y, -centerRaw.z);
-    const mScale = new THREE.Matrix4().makeScale(escala, escala, escala);
-    const mRotY = new THREE.Matrix4().makeRotationY(rotY);
-    matNorm.multiplyMatrices(mRotY, mScale).multiply(mTransOrigin);
+    if (this.config.transformExacto) {
+      const te = this.config.transformExacto;
+      const cm = te.centroModelo || [0, 0, 0];
+      const ev = te.escalaVec || [1, 1, 1];
+      const rY = Number(te.rotY ?? rotY) || 0;
+      const offY = Number(te.offsetY) || 0;
+      const mT1 = new THREE.Matrix4().makeTranslation(-cm[0], -cm[1], -cm[2]);
+      const mS = new THREE.Matrix4().makeScale(ev[0], ev[1], ev[2]);
+      const mR = new THREE.Matrix4().makeRotationY(rY);
+      const mOff = new THREE.Matrix4().makeTranslation(0, offY, 0);
+      matNorm.multiplyMatrices(mOff, mR).multiply(mS).multiply(mT1);
+    } else {
+      const mTransOrigin = new THREE.Matrix4().makeTranslation(-centerRaw.x, -boxRaw.min.y, -centerRaw.z);
+      const mScale = new THREE.Matrix4().makeScale(escala, escala, escala);
+      const mRotY = new THREE.Matrix4().makeRotationY(rotY);
+      matNorm.multiplyMatrices(mRotY, mScale).multiply(mTransOrigin);
+    }
 
     const boxNorm = new THREE.Box3();
     const normalMat = new THREE.Matrix3();
@@ -738,7 +751,7 @@ export class DestructibleBuilding {
     return null;
   }
 
-  update(dt) {
+  update(dt, getAlturaSuelo = null) {
     const dtClamped = Math.min(dt, 0.05);
 
     // Caídas en cascada retardadas
@@ -761,7 +774,8 @@ export class DestructibleBuilding {
         c.mesh.rotation.y += c.angVel.y * dtClamped;
         c.mesh.rotation.z += c.angVel.z * dtClamped;
 
-        const floorY = Math.max(0.45, Math.abs(c.localMinY) * 0.42);
+        const groundY = getAlturaSuelo ? getAlturaSuelo(c.center.x, c.center.z) : 0;
+        const floorY = groundY + Math.max(0.45, Math.abs(c.localMinY) * 0.42);
         if (c.center.y <= floorY) {
           c.center.y = floorY;
           c.mesh.position.y = floorY;
@@ -779,8 +793,9 @@ export class DestructibleBuilding {
       } else if (c.state === 'settled') {
         if (c.settleTimer < 1.2) {
           c.settleTimer += dtClamped;
+          const groundY = getAlturaSuelo ? getAlturaSuelo(c.center.x, c.center.z) : 0;
           c.mesh.scale.lerp(new THREE.Vector3(0.38, 0.2, 0.38), dtClamped * 3.0);
-          c.mesh.position.y = THREE.MathUtils.lerp(c.mesh.position.y, 0.22, dtClamped * 3.0);
+          c.mesh.position.y = THREE.MathUtils.lerp(c.mesh.position.y, groundY + 0.22, dtClamped * 3.0);
         }
       }
     }

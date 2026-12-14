@@ -317,23 +317,24 @@ export class DemolitionMachine {
     }
   }
 
-  setEscala(factor, edificio = null) {
+  setEscala(factor, edificio = null, getAlturaSuelo = null) {
     const anterior = this.escalaUsuario || 1.0;
     const nuevo = Math.max(1.0, Math.min(2.5, Number(factor) || 1.0));
     this.escalaUsuario = nuevo;
     this.root.scale.setScalar(nuevo);
 
+    let px = this.root.position.x;
+    let pz = this.root.position.z;
     if (edificio && nuevo > anterior) {
-      let px = this.root.position.x;
-      let pz = this.root.position.z;
       for (let i = 0; i < 4; i++) {
         const col = edificio.colisionarCirculo(px, pz, 4.0 * nuevo);
         if (!col.hit) break;
-        px = THREE.MathUtils.clamp(px + col.pushX, -288, 288);
-        pz = THREE.MathUtils.clamp(pz + col.pushZ, -288, 288);
+        px = THREE.MathUtils.clamp(px + col.pushX, -600, 600);
+        pz = THREE.MathUtils.clamp(pz + col.pushZ, -600, 600);
       }
-      this.root.position.set(px, 0, pz);
     }
+    const groundY = getAlturaSuelo ? getAlturaSuelo(px, pz) : this.root.position.y;
+    this.root.position.set(px, groundY, pz);
 
     if (this.tipo === 'bola') {
       if (this.ballMesh) {
@@ -341,12 +342,13 @@ export class DemolitionMachine {
       }
       const ratio = nuevo / anterior;
       this.cableLength = THREE.MathUtils.clamp(this.cableLength * ratio, 6.0 * nuevo, 21.8 * nuevo);
-      this.sincronizarPendulo();
+      this.sincronizarPendulo(getAlturaSuelo);
     }
   }
 
-  colocarEn(x, z, rotY = Math.PI) {
-    this.root.position.set(x, 0, z);
+  colocarEn(x, z, rotY = Math.PI, getAlturaSuelo = null) {
+    const groundY = getAlturaSuelo ? getAlturaSuelo(x, z) : 0;
+    this.root.position.set(x, groundY, z);
     this.yaw = rotY;
     this.chassisGroup.rotation.y = this.yaw;
     this.turretYaw = 0;
@@ -354,16 +356,17 @@ export class DemolitionMachine {
     this.turretAngVel = 0;
     this.moveSpeed = 0;
     if (this.tipo === 'bola') {
-      this.sincronizarPendulo();
+      this.sincronizarPendulo(getAlturaSuelo);
     }
   }
 
-  sincronizarPendulo() {
+  sincronizarPendulo(getAlturaSuelo = null) {
     this.root.updateMatrixWorld(true);
     const s = this.escalaUsuario;
     const effBallR = this.ballRadius * s;
     const tipWorld = this.cableTipLocal.clone().applyMatrix4(this.turretGroup.matrixWorld);
-    this.ballPos.set(tipWorld.x, Math.max(effBallR + 0.25, tipWorld.y - this.cableLength), tipWorld.z);
+    const groundY = getAlturaSuelo ? getAlturaSuelo(tipWorld.x, tipWorld.z) : 0;
+    this.ballPos.set(tipWorld.x, Math.max(groundY + effBallR + 0.25, tipWorld.y - this.cableLength), tipWorld.z);
     this.ballPrevPos.copy(this.ballPos);
     this.ballVel.set(0, 0, 0);
     if (this.ballMesh) this.ballMesh.position.copy(this.ballPos);
@@ -435,7 +438,7 @@ export class DemolitionMachine {
     this.chargePower = 0;
   }
 
-  update(dt, controles, edificio, extrasDestruibles = []) {
+  update(dt, controles, edificio, extrasDestruibles = [], getAlturaSuelo = null) {
     const dtClamped = Math.min(dt, 0.05);
     const s = this.escalaUsuario;
     this.attackCooldown = Math.max(0, this.attackCooldown - dtClamped);
@@ -453,13 +456,15 @@ export class DemolitionMachine {
 
     const fwdX = Math.sin(this.yaw);
     const fwdZ = Math.cos(this.yaw);
+    let px = this.root.position.x;
+    let pz = this.root.position.z;
     if (Math.abs(this.moveSpeed) > 0.03) {
-      const nextX = this.root.position.x + fwdX * this.moveSpeed * dtClamped;
-      const nextZ = this.root.position.z + fwdZ * this.moveSpeed * dtClamped;
+      const nextX = px + fwdX * this.moveSpeed * dtClamped;
+      const nextZ = pz + fwdZ * this.moveSpeed * dtClamped;
 
-      // Límites de arena (hasta 295 m) y colisión con estructura
-      let px = THREE.MathUtils.clamp(nextX, -290, 290);
-      let pz = THREE.MathUtils.clamp(nextZ, -290, 290);
+      // Límites amplios de ciudad (600 m para recorrer Moguer) y colisión con estructura
+      px = THREE.MathUtils.clamp(nextX, -600, 600);
+      pz = THREE.MathUtils.clamp(nextZ, -600, 600);
 
       if (edificio) {
         const col = edificio.colisionarCirculo(px, pz, 3.6 * s);
@@ -468,12 +473,14 @@ export class DemolitionMachine {
           pz += col.pushZ;
           // El chasis al embestir un muro débil también transfiere vibración
           if (Math.abs(this.moveSpeed) > 5.0) {
-            edificio.aplicarImpacto(new THREE.Vector3(px + fwdX * 3.5 * s, 2.2 * s, pz + fwdZ * 3.5 * s), 6.2 * s, 22 * s, 'bola');
+            const gHit = getAlturaSuelo ? getAlturaSuelo(px, pz) : 0;
+            edificio.aplicarImpacto(new THREE.Vector3(px + fwdX * 3.5 * s, gHit + 2.2 * s, pz + fwdZ * 3.5 * s), 6.2 * s, 22 * s, 'bola');
           }
         }
       }
-      this.root.position.set(px, 0, pz);
     }
+    const groundY = getAlturaSuelo ? getAlturaSuelo(px, pz) : 0;
+    this.root.position.set(px, groundY, pz);
 
     // 2. Rotación 360° de la superestructura / torreta (Q/E)
     const vTorreta = Number(this.config.velocidadTorreta) || 1.15;
@@ -504,7 +511,7 @@ export class DemolitionMachine {
         this.dispararGolpe();
       }
 
-      this._actualizarFisicaPendulo(dtClamped, edificio, extrasDestruibles);
+      this._actualizarFisicaPendulo(dtClamped, edificio, extrasDestruibles, getAlturaSuelo);
     } else {
       // R 980 Brazo articulado de 42 m + cizalla hidráulica
       if (controles.altura !== 0) {
@@ -557,7 +564,7 @@ export class DemolitionMachine {
     }
   }
 
-  _actualizarFisicaPendulo(dt, edificio, extrasDestruibles) {
+  _actualizarFisicaPendulo(dt, edificio, extrasDestruibles, getAlturaSuelo = null) {
     const s = this.escalaUsuario;
     const effBallR = this.ballRadius * s;
     const tipWorld = this.cableTipLocal.clone().applyMatrix4(this.turretGroup.matrixWorld);
@@ -580,13 +587,14 @@ export class DemolitionMachine {
       }
     }
 
-    // Suelo de seguridad para la bola
-    const minY = effBallR + 0.25;
+    // Suelo de seguridad para la bola sobre la cota local real
+    const groundY = getAlturaSuelo ? getAlturaSuelo(this.ballPos.x, this.ballPos.z) : 0;
+    const minY = groundY + effBallR + 0.25;
     if (this.ballPos.y < minY) {
       this.ballPos.y = minY;
       if (this.ballVel.y < -3.0) {
         this.ballVel.y *= -0.35;
-        if (this.efectos) this.efectos.emitirImpacto(new THREE.Vector3(this.ballPos.x, 0.3, this.ballPos.z), 0.7 * s, 0x8e8679, 'bola');
+        if (this.efectos) this.efectos.emitirImpacto(new THREE.Vector3(this.ballPos.x, groundY + 0.3, this.ballPos.z), 0.7 * s, 0x8e8679, 'bola');
       } else {
         this.ballVel.y = 0;
       }

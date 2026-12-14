@@ -75,12 +75,20 @@
       "anchoObjetivo": 58,
       "escala": 1.0,
       "rotY": -0.90863,
-      "moguerCentro": [111.57, 1.74],
+      "moguerCentro": [112.91, 0.70],
+      "moguerSuelo": 49.44,
+      "transformExacto": {
+        "centroModelo": [-0.1, 0.027, -0.192],
+        "escalaVec": [29.5, 29.5, 27.8775],
+        "rotY": -0.90863,
+        "offsetY": 0
+      },
       "ocultar": ["IG_Plaza", "IG_Palmera", "IG_Farola"],
-      "spawnMaquina": [0, 0, 56],
-      "rotMaquina": 3.14159265,
+      "spawnMaquina": [-29, 0, -27],
+      "spawnExacto": true,
+      "rotMaquina": 0.821,
       "materialBase": "Ladrillo mudéjar, cal andaluza y torre campanario",
-      "descripcion": "Parroquia monumental de Moguer levantada sobre el callejero real de casas blancas, adoquines y plaza de Montemayor."
+      "descripcion": "Parroquia monumental en su emplazamiento exacto de Moguer, rodeada por el casco real de fachadas fotográficas y calles con relieve."
     },
     {
       "id": "santa-clara",
@@ -90,13 +98,15 @@
       "entorno": "moguer",
       "anchoObjetivo": 88,
       "escala": 1.0,
-      "rotY": 0.18,
-      "moguerCentro": [-292.7, -18.1],
+      "rotY": 0.813,
+      "moguerCentro": [-132.82, -135.00],
+      "moguerSuelo": 47.25,
       "ocultar": [],
-      "spawnMaquina": [0, 0, 62],
-      "rotMaquina": 3.14159265,
+      "spawnMaquina": [44, 0, 18],
+      "spawnExacto": true,
+      "rotMaquina": -1.959,
       "materialBase": "Tapial medieval, claustro de las Madres y espadañas",
-      "descripcion": "Conjunto monástico del siglo XIV asentado en el trazado real de Moguer, con su entorno urbano de casas destruibles."
+      "descripcion": "Conjunto monástico del siglo XIV colocado exactamente sobre su manzana catastral frente a la Plaza de las Monjas en Moguer."
     }
   ]
 }

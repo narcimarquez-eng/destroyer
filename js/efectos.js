@@ -213,7 +213,7 @@ export class EffectsSystem {
     this.emitirImpacto(pos, Math.min(2.2, 0.9 + radio * 0.09), colorHex, 'bola');
   }
 
-  update(dt, camera) {
+  update(dt, camera, getAlturaSuelo = null) {
     const dtClamped = Math.min(dt, 0.05);
 
     // Escombros
@@ -233,8 +233,9 @@ export class EffectsSystem {
       }
       d.vel.y -= 24.0 * dtClamped;
       d.pos.addScaledVector(d.vel, dtClamped);
-      if (d.pos.y < 0.28) {
-        d.pos.y = 0.28;
+      const minY = (getAlturaSuelo ? getAlturaSuelo(d.pos.x, d.pos.z) : 0) + 0.28;
+      if (d.pos.y < minY) {
+        d.pos.y = minY;
         d.vel.y *= -0.32;
         d.vel.x *= 0.68;
         d.vel.z *= 0.68;

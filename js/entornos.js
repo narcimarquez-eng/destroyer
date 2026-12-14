@@ -402,15 +402,19 @@ function crearEntornoObra(scene, buildingSize) {
   };
 }
 
-export async function crearEntorno(scene, tipoEntorno, objetivoConfig, buildingSize, spawnMaquina = [0, 0, 56]) {
+export async function crearEntorno(scene, tipoEntorno, objetivoConfig, buildingSize, spawnMaquina = [0, 0, 56], opciones = {}) {
   if (tipoEntorno === 'moguer') {
-    return crearEntornoMoguer(scene, objetivoConfig, buildingSize, spawnMaquina);
+    return crearEntornoMoguer(scene, objetivoConfig, buildingSize, spawnMaquina, opciones);
   }
-  if (tipoEntorno === 'barcelona') {
-    return crearEntornoBarcelona(scene, buildingSize, spawnMaquina);
-  }
-  if (tipoEntorno === 'madrid') {
-    return crearEntornoMadrid(scene, buildingSize, spawnMaquina);
-  }
-  return crearEntornoObra(scene, buildingSize);
+  const entorno =
+    tipoEntorno === 'barcelona'
+      ? await crearEntornoBarcelona(scene, buildingSize, spawnMaquina)
+      : tipoEntorno === 'madrid'
+        ? await crearEntornoMadrid(scene, buildingSize, spawnMaquina)
+        : await crearEntornoObra(scene, buildingSize);
+  return {
+    getAlturaSuelo: () => 0,
+    update() {},
+    ...entorno,
+  };
 }
