@@ -224,6 +224,15 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
+.entorno-fila {
+  margin-top: 5px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #ffd37a;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
 .carga-ataque-wrap {
   margin-top: 8px;
   display: flex;
@@ -850,6 +859,11 @@ kbd {
     font-size: 0.7rem;
   }
 
+  .entorno-fila {
+    margin-top: 3px;
+    font-size: 0.66rem;
+  }
+
   .drawer-panel {
     width: 100vw;
     padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
@@ -887,6 +901,11 @@ kbd {
   .porcentaje-sub,
   #hud-bloques {
     display: none;
+  }
+
+  .entorno-fila {
+    margin-top: 2px;
+    font-size: 0.64rem;
   }
 
   .hud-top-left {

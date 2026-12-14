@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { DestructibleBuilding } from './destruccion.js';
 
 const MOGUER_BASE = 'https://narcimarquez-eng.github.io/Moguer-3d/demo/';
 const CX0 = 691697.0;
@@ -307,6 +308,8 @@ class MoguerRealEscena {
     this.objetivoConfig = objetivoConfig;
     this.buildingSize = buildingSize;
     this.renderer = opciones.renderer || null;
+    this.efectos = opciones.efectos || null;
+    this.sonido = opciones.sonido || null;
     this.calidad = opciones.esMovil ? 'baja' : 'media';
 
     const cxCfg = Number(objetivoConfig.moguerCentro?.[0]);
@@ -334,6 +337,12 @@ class MoguerRealEscena {
     this.zonasCargadas = new Set();
     this.fondoCota = null;
     this.natChunks = [];
+    this.companeros = [];
+    this.arboles = [];
+    this.arbolesGrid = new Map();
+    this.casasDestruidasIds = new Set();
+    this.casasDestruidasBoxes = [];
+    this.stats = { casas: 0, arboles: 0, bloquesCompanero: 0 };
     this.blobUrlsGlobales = [];
     this.foco = { x: this.wx0, z: this.wz0 };
     this._tStream = 0;
@@ -589,26 +598,47 @@ class MoguerRealEscena {
       root.add(m);
     }
 
-    // 3) Casas reales + fachadas base + geometría HD para fotos
+    // 3) Casas reales + fachadas base + geometría HD para fotos (con rangos por casa para demolición)
     const M = { pos: [], col: [], uv1: [] };
     const BF = { pos: [], col: [], uv1: [] };
     const G = { pos: [], uv: [], col: [] };
     const techos = [];
+    let roofVertTotal = 0;
     const fotosGeo = new Map();
     const rgb = (a) => new THREE.Color().setRGB(a[0] / 255, a[1] / 255, a[2] / 255, THREE.SRGBColorSpace);
     const zocaloGris = new THREE.Color(0xb7a58a);
 
-    for (const c of esc.casas) {
+    z.casas = [];
+    z.casasGrid = new Map();
+
+    for (let casaIdx = 0; casaIdx < esc.casas.length; casaIdx++) {
+      const c = esc.casas[casaIdx];
       if (c.fuera) continue;
       const r = c.r;
       if (!r || !r.length) continue;
 
       // Excluir parcelas catastrales ocupadas por los monumentos 3D (Santa Clara / Iglesia / modelo propio)
       let sx = 0, sz = 0;
-      for (const p of r) { sx += p[0]; sz += p[1]; }
+      let minLx = Infinity, maxLx = -Infinity, minLz = Infinity, maxLz = -Infinity;
+      for (const p of r) {
+        sx += p[0];
+        sz += p[1];
+        if (p[0] < minLx) minLx = p[0];
+        if (p[0] > maxLx) maxLx = p[0];
+        if (p[1] < minLz) minLz = p[1];
+        if (p[1] > maxLz) maxLz = p[1];
+      }
       const gcx = sx / r.length + z.dx;
       const gcz = sz / r.length + z.dz;
       if (this._esEnSolarExcluido(gcx, gcz)) continue;
+
+      const casaId = `${z.id}:${casaIdx}`;
+      const yaDestruida = this.casasDestruidasIds.has(casaId);
+      const mStart = M.pos.length / 3;
+      const bfStart = BF.pos.length / 3;
+      const gStart = G.pos.length / 3;
+      const tStart = roofVertTotal;
+      const casaFotos = [];
 
       const y0 = (c.b0 ?? c.b) - 1.0;
       const fach = c.fach || [];
@@ -642,6 +672,7 @@ class MoguerRealEscena {
         uvs.push(...uvOrto(x, zz));
       }
       techos.push({ pos, uvs, ix: sg.index.array });
+      roofVertTotal += sp.count;
       sg.dispose();
 
       for (const F of fach) {
@@ -653,6 +684,7 @@ class MoguerRealEscena {
         const anchoFoto = finfo && finfo.asp ? finfo.asp * V[V.length - 1][1] : total;
         const veces = finfo.veces || (total / anchoFoto >= 1.5 ? Math.round(total / anchoFoto) : 1);
         const gf = fotosGeo.get(F.foto) || { pos: [], uv: [], uv1: [] };
+        const gfStart = gf.pos.length / 3;
         const vDe = (m) => interp(m, V.map((p) => p[1]), V.map((p) => p[0]));
         const ytop = V[V.length - 1][1];
         const huecos = [];
@@ -739,10 +771,80 @@ class MoguerRealEscena {
           quad(M, a, b, y0, c.b + (V[0] ? V[0][1] : 0), zocalo.toArray());
           S0 += L;
         });
+        const gfCount = gf.pos.length / 3 - gfStart;
+        if (gfCount > 0) casaFotos.push({ ref: F.foto, start: gfStart, count: gfCount });
         fotosGeo.set(F.foto, gf);
+      }
+
+      const minWx = minLx + z.dx;
+      const maxWx = maxLx + z.dx;
+      const minWz = minLz + z.dz;
+      const maxWz = maxLz + z.dz;
+      const cw = Math.max(2.5, maxWx - minWx);
+      const cd = Math.max(2.5, maxWz - minWz);
+      const yBase = c.b;
+      const yTop = y1;
+      const altura = Math.max(2.5, yTop - yBase);
+      const wx = (minWx + maxWx) * 0.5;
+      const wz = (minWz + maxWz) * 0.5;
+      const boxEscena = new THREE.Box3(
+        new THREE.Vector3(minWx - this.wx0, yBase - 1.0 - this.suelo0, minWz - this.wz0),
+        new THREE.Vector3(maxWx - this.wx0, yTop + 0.5 - this.suelo0, maxWz - this.wz0)
+      );
+      const hpInit = Math.min(185, Math.max(46, cw * cd * 0.14 + altura * 6.0));
+      const casaObj = {
+        id: casaId,
+        zona: z,
+        wx,
+        wz,
+        minWx,
+        maxWx,
+        minWz,
+        maxWz,
+        yBase,
+        yTop,
+        altura,
+        w: cw,
+        d: cd,
+        rad: Math.hypot(cw, cd) * 0.5,
+        posEscena: new THREE.Vector3(wx - this.wx0, (yBase + yTop) * 0.5 - this.suelo0, wz - this.wz0),
+        boxEscena,
+        colorMuro: blanco.getHex(),
+        colorTecho: 0xb65e3b,
+        hp: hpInit,
+        maxHp: hpInit,
+        cracked: false,
+        destroyed: yaDestruida,
+        mStart,
+        mCount: M.pos.length / 3 - mStart,
+        bfStart,
+        bfCount: BF.pos.length / 3 - bfStart,
+        gStart,
+        gCount: G.pos.length / 3 - gStart,
+        tStart,
+        tCount: roofVertTotal - tStart,
+        fotos: casaFotos,
+      };
+      z.casas.push(casaObj);
+      const gx0 = Math.floor(minWx / 25);
+      const gx1 = Math.floor(maxWx / 25);
+      const gz0 = Math.floor(minWz / 25);
+      const gz1 = Math.floor(maxWz / 25);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const gk = `${gx},${gz}`;
+          let cell = z.casasGrid.get(gk);
+          if (!cell) z.casasGrid.set(gk, (cell = []));
+          cell.push(casaObj);
+        }
       }
     }
     z.fotosGeo = fotosGeo;
+
+    z.meshM = null;
+    z.meshBF = null;
+    z.meshG = null;
+    z.meshT = null;
 
     if (M.pos.length) {
       const gM = new THREE.BufferGeometry();
@@ -752,6 +854,7 @@ class MoguerRealEscena {
       gM.computeVertexNormals();
       const mM = new THREE.Mesh(gM, this.matMuro);
       mM.castShadow = mM.receiveShadow = true;
+      z.meshM = mM;
       root.add(mM);
     }
     if (BF.pos.length) {
@@ -763,6 +866,7 @@ class MoguerRealEscena {
       const mBF = new THREE.Mesh(gBF, this.matMuro);
       mBF.castShadow = mBF.receiveShadow = true;
       z.baseFachadaMesh = mBF;
+      z.meshBF = mBF;
       root.add(mBF);
     }
     if (G.pos.length) {
@@ -773,6 +877,7 @@ class MoguerRealEscena {
       gG.computeVertexNormals();
       const mG = new THREE.Mesh(gG, this.matGen);
       mG.receiveShadow = true;
+      z.meshG = mG;
       root.add(mG);
     }
     if (techos.length) {
@@ -790,11 +895,397 @@ class MoguerRealEscena {
       gT.computeVertexNormals();
       const mT = new THREE.Mesh(gT, new THREE.MeshStandardMaterial({ map: ortoTex, roughness: 0.92, metalness: 0.0, side: THREE.DoubleSide }));
       mT.castShadow = mT.receiveShadow = true;
+      z.meshT = mT;
       root.add(mT);
+    }
+
+    for (const casa of z.casas) {
+      if (casa.destroyed) this._colapsarMallasCasa(casa);
     }
 
     this.grupoMundo.add(root);
     this.zonasCargadas.add(z);
+  }
+
+  _colapsarRango(mesh, start, count) {
+    if (!mesh || !mesh.geometry || count <= 0) return;
+    const pos = mesh.geometry.attributes.position;
+    if (!pos) return;
+    const end = Math.min(pos.count, start + count);
+    for (let i = start; i < end; i++) {
+      pos.setXYZ(i, 0, -500, 0);
+    }
+    pos.needsUpdate = true;
+  }
+
+  _colapsarMallasCasa(casa) {
+    const z = casa.zona;
+    this._colapsarRango(z.meshM, casa.mStart, casa.mCount);
+    this._colapsarRango(z.meshBF, casa.bfStart, casa.bfCount);
+    this._colapsarRango(z.meshG, casa.gStart, casa.gCount);
+    this._colapsarRango(z.meshT, casa.tStart, casa.tCount);
+    if (z.fotoMallasByRef) {
+      for (const f of casa.fotos) {
+        this._colapsarRango(z.fotoMallasByRef.get(f.ref), f.start, f.count);
+      }
+    }
+    if (z.elementos && z.elementos.length) {
+      for (const elMesh of z.elementos) {
+        const pos = elMesh?.geometry?.attributes?.position;
+        if (!pos) continue;
+        let touched = false;
+        for (let i = 0; i + 2 < pos.count; i += 3) {
+          const lx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3;
+          const ly = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3;
+          const lz = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
+          const wx = lx + z.dx;
+          const wz = lz + z.dz;
+          if (
+            wx >= casa.minWx - 1.35 && wx <= casa.maxWx + 1.35 &&
+            wz >= casa.minWz - 1.35 && wz <= casa.maxWz + 1.35 &&
+            ly >= casa.yBase - 1.2 && ly <= casa.yTop + 2.8
+          ) {
+            pos.setXYZ(i, 0, -500, 0);
+            pos.setXYZ(i + 1, 0, -500, 0);
+            pos.setXYZ(i + 2, 0, -500, 0);
+            touched = true;
+          }
+        }
+        if (touched) pos.needsUpdate = true;
+      }
+    }
+  }
+
+  _agrietarCasa(casa) {
+    if (casa.cracked) return;
+    casa.cracked = true;
+    const z = casa.zona;
+    const oscurecer = (mesh, start, count) => {
+      const col = mesh?.geometry?.attributes?.color;
+      if (!col || count <= 0) return;
+      const end = Math.min(col.count, start + count);
+      for (let i = start; i < end; i++) {
+        col.setXYZ(i, col.getX(i) * 0.72, col.getY(i) * 0.72, col.getZ(i) * 0.72);
+      }
+      col.needsUpdate = true;
+    };
+    oscurecer(z.meshM, casa.mStart, casa.mCount);
+    oscurecer(z.meshBF, casa.bfStart, casa.bfCount);
+    oscurecer(z.meshG, casa.gStart, casa.gCount);
+  }
+
+  _derribarCasa(casa, origenImpacto, efectos, sonido) {
+    if (casa.destroyed) return;
+    casa.destroyed = true;
+    this.casasDestruidasIds.add(casa.id);
+    this.casasDestruidasBoxes.push({
+      minWx: casa.minWx - 1.35,
+      maxWx: casa.maxWx + 1.35,
+      minWz: casa.minWz - 1.35,
+      maxWz: casa.maxWz + 1.35,
+      yBase: casa.yBase - 1.2,
+      yTop: casa.yTop + 2.8,
+    });
+    this._colapsarMallasCasa(casa);
+    const fx = efectos || this.efectos;
+    if (fx) {
+      fx.spawnEscombrosEdificio(
+        casa.posEscena,
+        casa.w,
+        casa.altura,
+        casa.d,
+        casa.colorMuro,
+        casa.colorTecho,
+        origenImpacto,
+        this.getAlturaSuelo
+      );
+    }
+    const snd = sonido || this.sonido;
+    if (snd) snd.reproducirDerrumbe(5);
+    this.stats.casas += 1;
+  }
+
+  _derribarArbol(arb, origenImpacto, efectos, sonido) {
+    if (arb.destroyed) return;
+    arb.destroyed = true;
+    const dummy = new THREE.Object3D();
+    dummy.scale.set(0, 0, 0);
+    dummy.position.set(0, -500, 0);
+    dummy.updateMatrix();
+    arb.trunkMesh.setMatrixAt(arb.idx, dummy.matrix);
+    arb.crownMesh.setMatrixAt(arb.idx, dummy.matrix);
+    arb.trunkMesh.instanceMatrix.needsUpdate = true;
+    arb.crownMesh.instanceMatrix.needsUpdate = true;
+
+    const fx = efectos || this.efectos;
+    if (fx) {
+      const baseEsc = new THREE.Vector3(arb.sx, arb.sy, arb.sz);
+      const dir = origenImpacto
+        ? new THREE.Vector3(arb.sx - origenImpacto.x, 0, arb.sz - origenImpacto.z)
+        : new THREE.Vector3(1, 0, 0.3);
+      fx.spawnObjetoTumbado(
+        baseEsc,
+        arb.h,
+        arb.rCopa,
+        arb.colorTronco,
+        arb.colorCopa,
+        dir,
+        arb.tipoCopa,
+        this.getAlturaSuelo
+      );
+      fx.emitirImpacto(new THREE.Vector3(arb.sx, arb.sy + arb.h * 0.4, arb.sz), 0.55, arb.colorCopa, 'bola');
+    }
+    const snd = sonido || this.sonido;
+    if (snd) snd.reproducirCizalla(0.5);
+    this.stats.arboles += 1;
+  }
+
+  _recogerCasasEnRadio(escX, escZ, radio) {
+    const wx = escX + this.wx0;
+    const wz = escZ + this.wz0;
+    const gx0 = Math.floor((wx - radio) / 25);
+    const gx1 = Math.floor((wx + radio) / 25);
+    const gz0 = Math.floor((wz - radio) / 25);
+    const gz1 = Math.floor((wz + radio) / 25);
+    const vistas = new Set();
+    const res = [];
+    for (const z of this.zonas) {
+      if (z.baseState !== 'loaded' || !z.casasGrid) continue;
+      if (Math.abs(wx - z.dx) > 155 + radio || Math.abs(wz - z.dz) > 155 + radio) continue;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gz = gz0; gz <= gz1; gz++) {
+          const list = z.casasGrid.get(`${gx},${gz}`);
+          if (!list) continue;
+          for (const casa of list) {
+            if (casa.destroyed || vistas.has(casa)) continue;
+            vistas.add(casa);
+            res.push(casa);
+          }
+        }
+      }
+    }
+    return res;
+  }
+
+  _recogerArbolesEnRadio(escX, escZ, radio) {
+    const wx = escX + this.wx0;
+    const wz = escZ + this.wz0;
+    const gx0 = Math.floor((wx - radio) / 25);
+    const gx1 = Math.floor((wx + radio) / 25);
+    const gz0 = Math.floor((wz - radio) / 25);
+    const gz1 = Math.floor((wz + radio) / 25);
+    const res = [];
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const list = this.arbolesGrid.get(`${gx},${gz}`);
+        if (!list) continue;
+        for (const a of list) {
+          if (!a.destroyed) res.push(a);
+        }
+      }
+    }
+    return res;
+  }
+
+  aplicarImpactoEntorno(posicion, radio = 10, fuerza = 90, tipo = 'bola', efectos = null, sonido = null) {
+    let afectados = 0;
+    let nuevosDerribados = 0;
+    let colapsados = 0;
+    const fx = efectos || this.efectos;
+    const snd = sonido || this.sonido;
+
+    // 1) Monumento compañero (Santa Clara / Iglesia) si el jugador llega hasta allí
+    for (const comp of this.companeros) {
+      const before = comp.destroyedChunks;
+      const r = comp.aplicarImpacto(posicion, radio, fuerza, tipo);
+      if (r.afectados > 0) {
+        afectados += r.afectados;
+        nuevosDerribados += r.nuevosDerribados;
+        colapsados += r.colapsados;
+        this.stats.bloquesCompanero += Math.max(0, comp.destroyedChunks - before);
+      }
+    }
+
+    // 2) Casas reales de Moguer
+    const casas = this._recogerCasasEnRadio(posicion.x, posicion.z, radio + 18);
+    for (const casa of casas) {
+      const dist = casa.boxEscena.distanceToPoint(posicion);
+      if (dist > radio + 0.8) continue;
+      const factor = Math.max(0.28, 1 - dist / (radio + 4.5));
+      const dano = fuerza * factor * (tipo === 'bola' ? 1.15 : 1.0);
+      casa.hp -= dano;
+      afectados += 1;
+      if (casa.hp <= 0) {
+        this._derribarCasa(casa, posicion, fx, snd);
+        nuevosDerribados += 1;
+      } else {
+        if (casa.hp < casa.maxHp * 0.6) this._agrietarCasa(casa);
+        if (fx) fx.emitirImpacto(posicion, 0.55, casa.colorMuro, tipo);
+      }
+    }
+
+    // 3) Árboles de Moguer
+    const arbs = this._recogerArbolesEnRadio(posicion.x, posicion.z, radio + 4);
+    for (const a of arbs) {
+      const d = Math.hypot(a.sx - posicion.x, a.sz - posicion.z);
+      const dy = Math.max(0, posicion.y - (a.sy + a.h));
+      if (d <= radio + a.rCopa * 0.85 && dy <= radio + 3) {
+        this._derribarArbol(a, posicion, fx, snd);
+        afectados += 1;
+        nuevosDerribados += 1;
+      }
+    }
+
+    return { afectados, nuevosDerribados, colapsados };
+  }
+
+  aplicarEmbestidaChasis(px, pz, radioMaquina = 3.8, velocidad = 0, efectos = null, sonido = null) {
+    let pushX = 0;
+    let pushZ = 0;
+    const fx = efectos || this.efectos;
+    const snd = sonido || this.sonido;
+    const origen = new THREE.Vector3(px, (this.getAlturaSuelo ? this.getAlturaSuelo(px, pz) : 0) + 1.5, pz);
+
+    // Árboles arrollados al pasar
+    const arbs = this._recogerArbolesEnRadio(px, pz, radioMaquina + 1.4);
+    for (const a of arbs) {
+      if (Math.hypot(a.sx - px, a.sz - pz) <= radioMaquina + 1.2) {
+        this._derribarArbol(a, origen, fx, snd);
+      }
+    }
+
+    // Choque / embestida contra casas reales de Moguer
+    const wx = px + this.wx0;
+    const wz = pz + this.wz0;
+    const casas = this._recogerCasasEnRadio(px, pz, radioMaquina + 16);
+    for (const casa of casas) {
+      const mMinX = casa.minWx - radioMaquina;
+      const mMaxX = casa.maxWx + radioMaquina;
+      const mMinZ = casa.minWz - radioMaquina;
+      const mMaxZ = casa.maxWz + radioMaquina;
+      if (wx >= mMinX && wx <= mMaxX && wz >= mMinZ && wz <= mMaxZ) {
+        if (velocidad > 2.2) {
+          casa.hp -= velocidad * 12;
+          if (casa.hp <= 0) {
+            this._derribarCasa(casa, origen, fx, snd);
+            continue;
+          }
+          if (casa.hp < casa.maxHp * 0.6) this._agrietarCasa(casa);
+        }
+        const dxL = wx - mMinX;
+        const dxR = mMaxX - wx;
+        const dzT = wz - mMinZ;
+        const dzB = mMaxZ - wz;
+        const m = Math.min(dxL, dxR, dzT, dzB);
+        if (m === dxL) pushX -= dxL;
+        else if (m === dxR) pushX += dxR;
+        else if (m === dzT) pushZ -= dzT;
+        else pushZ += dzB;
+      }
+    }
+
+    // Colisión contra monumento compañero
+    for (const comp of this.companeros) {
+      const before = comp.destroyedChunks;
+      const col = comp.colisionarCirculo(px, pz, radioMaquina);
+      if (col.hit) {
+        pushX += col.pushX;
+        pushZ += col.pushZ;
+        if (velocidad > 4.5) {
+          comp.aplicarImpacto(origen, radioMaquina * 1.7, 22, 'bola');
+          this.stats.bloquesCompanero += Math.max(0, comp.destroyedChunks - before);
+        }
+      }
+    }
+
+    return { hit: pushX !== 0 || pushZ !== 0, pushX, pushZ };
+  }
+
+  buscarBlancoEntorno(pos, maxDist = 75) {
+    let bestPt = null;
+    let bestDist = maxDist;
+    let bestTipo = null;
+
+    for (const comp of this.companeros) {
+      const b = comp.buscarPuntoMasCercano(pos);
+      if (b && b.distancia < bestDist) {
+        bestDist = b.distancia;
+        bestPt = b.chunk.center.clone();
+        bestTipo = 'companero';
+      }
+    }
+
+    const casas = this._recogerCasasEnRadio(pos.x, pos.z, maxDist);
+    const tmpP = new THREE.Vector3();
+    for (const casa of casas) {
+      const d = casa.boxEscena.distanceToPoint(pos);
+      if (d < bestDist) {
+        casa.boxEscena.clampPoint(pos, tmpP);
+        if (tmpP.y < casa.boxEscena.min.y + 1.2) {
+          tmpP.y = (casa.boxEscena.min.y + casa.boxEscena.max.y) * 0.55;
+        }
+        bestDist = d;
+        bestPt = tmpP.clone();
+        bestTipo = 'casa';
+      }
+    }
+
+    const arbs = this._recogerArbolesEnRadio(pos.x, pos.z, Math.min(maxDist, 32));
+    for (const a of arbs) {
+      const d = Math.hypot(a.sx - pos.x, a.sz - pos.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestPt = new THREE.Vector3(a.sx, a.sy + a.h * 0.5, a.sz);
+        bestTipo = 'arbol';
+      }
+    }
+
+    return bestPt ? { punto: bestPt, distancia: bestDist, tipo: bestTipo } : null;
+  }
+
+  obtenerPosicionEnRayoEntorno(raycaster) {
+    let bestDist = Infinity;
+    let bestPt = null;
+
+    for (const comp of this.companeros) {
+      const pt = comp.obtenerPosicionEnRayo(raycaster);
+      if (pt) {
+        const d = pt.distanceTo(raycaster.ray.origin);
+        if (d < bestDist) {
+          bestDist = d;
+          bestPt = pt;
+        }
+      }
+    }
+
+    const ox = raycaster.ray.origin.x;
+    const oz = raycaster.ray.origin.z;
+    const hitPt = new THREE.Vector3();
+    for (const z of this.zonas) {
+      if (z.baseState !== 'loaded' || !z.casas) continue;
+      if (Math.hypot(z.dx - this.wx0 - ox, z.dz - this.wz0 - oz) > 360) continue;
+      for (const casa of z.casas) {
+        if (casa.destroyed) continue;
+        if (raycaster.ray.intersectBox(casa.boxEscena, hitPt)) {
+          const d = hitPt.distanceTo(raycaster.ray.origin);
+          if (d < bestDist && d < 220) {
+            bestDist = d;
+            bestPt = hitPt.clone();
+          }
+        }
+      }
+    }
+
+    return bestPt;
+  }
+
+  getEstadisticasEntorno() {
+    return {
+      casas: this.stats.casas,
+      arboles: this.stats.arboles,
+      bloquesCompanero: this.stats.bloquesCompanero,
+      total: this.stats.casas + this.stats.arboles + this.stats.bloquesCompanero,
+    };
   }
 
   async _cargarBaseZona(z) {
@@ -816,26 +1307,60 @@ class MoguerRealEscena {
     }
   }
 
-  _dividirElementosIron(mesh) {
+  _dividirElementosIron(mesh, z = null) {
     const g = mesh.geometry;
     const col = g.attributes.color;
     const pos = g.attributes.position;
     if (!col || !pos) return null;
+    mesh.updateMatrixWorld(true);
+    const mw = mesh.matrixWorld;
     const gNon = g.index ? g.toNonIndexed() : g;
     const cA = gNon.attributes.color;
     const pA = gNon.attributes.position;
     const nA = gNon.attributes.normal;
     const iron = { p: [], c: [], n: [] };
     const obra = { p: [], c: [], n: [] };
-    for (let i = 0; i < pA.count; i += 3) {
-      const lum = (cA.getX(i) + cA.getY(i) + cA.getZ(i)) / 3;
-      const dst = lum < 0.08 ? iron : obra;
+    const vTmp = new THREE.Vector3();
+    const normMat = new THREE.Matrix3().getNormalMatrix(mw);
+    const nTmp = new THREE.Vector3();
+
+    for (let i = 0; i + 2 < pA.count; i += 3) {
+      let sx = 0, sy = 0, sz = 0;
+      const triP = [];
+      const triN = [];
       for (let k = 0; k < 3; k++) {
         const idx = i + k;
-        dst.p.push(pA.getX(idx), pA.getY(idx), pA.getZ(idx));
-        dst.c.push(cA.getX(idx), cA.getY(idx), cA.getZ(idx));
-        if (nA) dst.n.push(nA.getX(idx), nA.getY(idx), nA.getZ(idx));
+        vTmp.set(pA.getX(idx), pA.getY(idx), pA.getZ(idx)).applyMatrix4(mw);
+        triP.push(vTmp.x, vTmp.y, vTmp.z);
+        sx += vTmp.x; sy += vTmp.y; sz += vTmp.z;
+        if (nA) {
+          nTmp.set(nA.getX(idx), nA.getY(idx), nA.getZ(idx)).applyMatrix3(normMat).normalize();
+          triN.push(nTmp.x, nTmp.y, nTmp.z);
+        }
       }
+      if (z) {
+        const wx = sx / 3 + z.dx;
+        const ly = sy / 3;
+        const wz = sz / 3 + z.dz;
+        if (this._esEnSolarExcluido(wx, wz)) continue;
+        let enCasaDestruida = false;
+        for (const db of this.casasDestruidasBoxes) {
+          if (wx >= db.minWx && wx <= db.maxWx && wz >= db.minWz && wz <= db.maxWz && ly >= db.yBase && ly <= db.yTop) {
+            enCasaDestruida = true;
+            break;
+          }
+        }
+        if (enCasaDestruida) continue;
+      }
+
+      const lum = (cA.getX(i) + cA.getY(i) + cA.getZ(i)) / 3;
+      const dst = lum < 0.08 ? iron : obra;
+      dst.p.push(...triP);
+      for (let k = 0; k < 3; k++) {
+        const idx = i + k;
+        dst.c.push(cA.getX(idx), cA.getY(idx), cA.getZ(idx));
+      }
+      if (nA) dst.n.push(...triN);
     }
     const res = [];
     for (const [sub, esHierro] of [[iron, true], [obra, false]]) {
@@ -878,6 +1403,7 @@ class MoguerRealEscena {
     z.detalleGroup = null;
     z.blobUrls = null;
     z.fotoMallas = [];
+    z.fotoMallasByRef = null;
     z.elementos = [];
     z.hdState = 'idle';
     if (z.baseFachadaMesh) z.baseFachadaMesh.visible = true;
@@ -903,6 +1429,7 @@ class MoguerRealEscena {
       }
 
       const fotoMallas = [];
+      const fotoMallasByRef = new Map();
       await Promise.all([...z.fotosGeo].map(async ([ref, d]) => {
         if (z.detalleCancelado || this._destruido || !d.pos.length) return;
         const g = new THREE.BufferGeometry();
@@ -927,7 +1454,16 @@ class MoguerRealEscena {
         m.receiveShadow = true;
         detGroup.add(m);
         fotoMallas.push(m);
+        fotoMallasByRef.set(ref, m);
       }));
+
+      for (const casa of z.casas || []) {
+        if (casa.destroyed) {
+          for (const f of casa.fotos) {
+            this._colapsarRango(fotoMallasByRef.get(f.ref), f.start, f.count);
+          }
+        }
+      }
 
       const elementos = [];
       if (!z.detalleCancelado && !this._destruido && detJson.elementos) {
@@ -947,44 +1483,20 @@ class MoguerRealEscena {
           }
           if (!z.detalleCancelado && !this._destruido && glb) {
             glb.scene.updateMatrixWorld(true);
-            const tmpB = new THREE.Box3();
-            const tmpC = new THREE.Vector3();
-            const reemplazos = [];
+            const nodos = [];
             glb.scene.traverse((o) => {
-              if (!o.isMesh || !o.geometry) return;
-              o.geometry.computeBoundingBox();
-              if (o.geometry.boundingBox) {
-                tmpB.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
-                tmpB.getCenter(tmpC);
-                if (this._esEnSolarExcluido(tmpC.x + z.dx, tmpC.z + z.dz)) {
-                  o.visible = false;
-                  return;
+              if (o.isMesh && o.geometry) nodos.push(o);
+            });
+            for (const o of nodos) {
+              const partes = this._dividirElementosIron(o, z);
+              if (partes && partes.length) {
+                for (const sm of partes) {
+                  detGroup.add(sm);
+                  elementos.push(sm);
                 }
               }
-              const partes = this._dividirElementosIron(o);
-              if (partes && partes.length) reemplazos.push([o, partes]);
-              else {
-                o.material = new THREE.MeshStandardMaterial({
-                  vertexColors: true,
-                  flatShading: true,
-                  roughness: 0.80,
-                  metalness: 0.08,
-                  side: THREE.DoubleSide,
-                });
-                o.castShadow = o.receiveShadow = true;
-                elementos.push(o);
-              }
-            });
-            for (const [o, partes] of reemplazos) {
-              const parent = o.parent;
-              for (const sm of partes) {
-                parent.add(sm);
-                elementos.push(sm);
-              }
-              parent.remove(o);
               if (o.geometry) o.geometry.dispose();
             }
-            detGroup.add(glb.scene);
           }
         } catch {
           // Sin elementos extra
@@ -1005,6 +1517,7 @@ class MoguerRealEscena {
       z.detalleGroup = detGroup;
       z.blobUrls = blobUrls;
       z.fotoMallas = fotoMallas;
+      z.fotoMallasByRef = fotoMallasByRef;
       z.elementos = elementos;
       if (z.rootGroup) z.rootGroup.add(detGroup);
       if (z.baseFachadaMesh && fotoMallas.length) z.baseFachadaMesh.visible = false;
@@ -1071,55 +1584,57 @@ class MoguerRealEscena {
 
   async _cargarMonumentoCompanero() {
     const id = this.objetivoConfig.id;
+    const fragsComp = this.calidad === 'baja' ? 32 : 48;
+    const cargarComp = async (cfg) => {
+      const comp = new DestructibleBuilding(this.scene, cfg, this.efectos, this.sonido);
+      await comp.cargar();
+      if (this._destruido) {
+        comp.dispose();
+        return;
+      }
+      this.companeros.push(comp);
+      this.companerosCargados += 1;
+    };
+
     try {
       if (id !== 'iglesia-granada') {
-        const gltf = await this._gltfLoader.loadAsync('./iglesia_granada_moguer.glb');
-        if (this._destruido) return;
-        const root = gltf.scene || gltf.scenes[0];
-        root.traverse((o) => {
-          const nom = (o.name || '').toLowerCase();
-          if (nom && IGLESIA_REAL.ocultar.some((p) => nom.startsWith(p))) {
-            o.visible = false;
-          } else if (o.isMesh) {
-            o.castShadow = o.receiveShadow = true;
-          }
+        await cargarComp({
+          id: 'iglesia-companero',
+          nombre: 'Iglesia de Ntra. Sra. de la Granada',
+          archivo: './iglesia_granada_moguer.glb',
+          fragmentosObjetivo: fragsComp,
+          posicionMundo: [
+            IGLESIA_REAL.wx - this.wx0,
+            IGLESIA_REAL.suelo - this.suelo0,
+            IGLESIA_REAL.wz - this.wz0,
+          ],
+          transformExacto: {
+            centroModelo: IGLESIA_REAL.centroModelo,
+            escalaVec: IGLESIA_REAL.escalaVec,
+            rotY: IGLESIA_REAL.giro,
+            offsetY: 0,
+          },
+          ocultar: IGLESIA_REAL.ocultar,
         });
-        const cm = IGLESIA_REAL.centroModelo;
-        root.position.set(-cm[0], -cm[1], -cm[2]);
-        const grupo = new THREE.Group();
-        grupo.add(root);
-        grupo.scale.set(...IGLESIA_REAL.escalaVec);
-        grupo.rotation.y = IGLESIA_REAL.giro;
-        grupo.position.set(IGLESIA_REAL.wx, IGLESIA_REAL.suelo, IGLESIA_REAL.wz);
-        this.grupoMundo.add(grupo);
-        this.companerosCargados += 1;
       }
 
-      if (id !== 'santa-clara') {
-        const gltf = await this._gltfLoader.loadAsync('./monasterio_santa_clara_moguer.glb');
-        if (this._destruido) return;
-        const root = gltf.scene || gltf.scenes[0];
-        root.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(root);
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-        const escala = SANTA_CLARA_REAL.ancho / Math.max(0.01, size.x, size.z);
-        root.traverse((o) => {
-          if (o.isMesh) o.castShadow = o.receiveShadow = true;
+      if (id !== 'santa-clara' && !this._destruido) {
+        await cargarComp({
+          id: 'santa-clara-companero',
+          nombre: 'Monasterio de Santa Clara',
+          archivo: './monasterio_santa_clara_moguer.glb',
+          anchoObjetivo: SANTA_CLARA_REAL.ancho,
+          rotY: SANTA_CLARA_REAL.rotY,
+          fragmentosObjetivo: fragsComp,
+          posicionMundo: [
+            SANTA_CLARA_REAL.wx - this.wx0,
+            SANTA_CLARA_REAL.suelo - this.suelo0,
+            SANTA_CLARA_REAL.wz - this.wz0,
+          ],
         });
-        root.position.set(-center.x, -box.min.y, -center.z);
-        const grupo = new THREE.Group();
-        grupo.add(root);
-        grupo.scale.setScalar(escala);
-        grupo.rotation.y = SANTA_CLARA_REAL.rotY;
-        grupo.position.set(SANTA_CLARA_REAL.wx, SANTA_CLARA_REAL.suelo, SANTA_CLARA_REAL.wz);
-        this.grupoMundo.add(grupo);
-        this.companerosCargados += 1;
       }
-    } catch {
-      // Compañero opcional
+    } catch (err) {
+      console.warn('Error cargando monumento compañero destruible:', err?.message || err);
     }
   }
 
@@ -1210,6 +1725,10 @@ class MoguerRealEscena {
           : new THREE.DodecahedronGeometry(h * 0.32, 1);
         lG.translate(0, h * 0.65, 0);
         return {
+          h,
+          cTronco,
+          cCopa,
+          tipoCopa,
           bGeo: bG,
           lGeo: lG,
           bMat: new THREE.MeshStandardMaterial({ color: cTronco, roughness: 0.92 }),
@@ -1239,8 +1758,9 @@ class MoguerRealEscena {
       }
 
       const dummy = new THREE.Object3D();
-      const poblar = (geo, mat, items, maxDist) => {
+      const poblar = (tpIdx, items, maxDist) => {
         if (!items.length || this._destruido) return;
+        const esp = especies[tpIdx];
         const chunks = new Map();
         for (const it of items) {
           const k = Math.floor(it[0] / 400) + ',' + Math.floor(it[2] / 400);
@@ -1249,8 +1769,12 @@ class MoguerRealEscena {
           l.push(it);
         }
         for (const lista of chunks.values()) {
-          const im = new THREE.InstancedMesh(geo, mat, lista.length);
-          im.receiveShadow = true;
+          const bIm = new THREE.InstancedMesh(esp.bGeo, esp.bMat, lista.length);
+          const lIm = new THREE.InstancedMesh(esp.lGeo, esp.lMat, lista.length);
+          bIm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          lIm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          bIm.receiveShadow = true;
+          lIm.receiveShadow = true;
           let cx = 0, cz = 0;
           for (let i = 0; i < lista.length; i++) {
             const it = lista[i];
@@ -1258,21 +1782,49 @@ class MoguerRealEscena {
             dummy.rotation.set(0, it[4], 0);
             dummy.scale.setScalar(it[3]);
             dummy.updateMatrix();
-            im.setMatrixAt(i, dummy.matrix);
+            bIm.setMatrixAt(i, dummy.matrix);
+            lIm.setMatrixAt(i, dummy.matrix);
             cx += it[0];
             cz += it[2];
+
+            const reg = {
+              trunkMesh: bIm,
+              crownMesh: lIm,
+              idx: i,
+              wx: it[0],
+              wz: it[2],
+              sx: it[0] - this.wx0,
+              sy: it[1] - this.suelo0,
+              sz: it[2] - this.wz0,
+              scale: it[3],
+              h: esp.h * it[3],
+              rCopa: esp.h * 0.32 * it[3],
+              colorTronco: esp.cTronco,
+              colorCopa: esp.cCopa,
+              tipoCopa: esp.tipoCopa === 'pino' ? 'pino' : (tpIdx === 1 ? 'palmera' : 'arbol'),
+              destroyed: false,
+            };
+            this.arboles.push(reg);
+            const gk = `${Math.floor(it[0] / 25)},${Math.floor(it[2] / 25)}`;
+            let gList = this.arbolesGrid.get(gk);
+            if (!gList) this.arbolesGrid.set(gk, (gList = []));
+            gList.push(reg);
           }
-          im.instanceMatrix.needsUpdate = true;
-          im.computeBoundingSphere();
-          this.grupoNat.add(im);
-          this.natChunks.push({ mesh: im, x: cx / lista.length, z: cz / lista.length, maxDist });
+          bIm.instanceMatrix.needsUpdate = true;
+          lIm.instanceMatrix.needsUpdate = true;
+          bIm.computeBoundingSphere();
+          lIm.computeBoundingSphere();
+          this.grupoNat.add(bIm, lIm);
+          const mcx = cx / lista.length;
+          const mcz = cz / lista.length;
+          this.natChunks.push({ mesh: bIm, x: mcx, z: mcz, maxDist });
+          this.natChunks.push({ mesh: lIm, x: mcx, z: mcz, maxDist });
         }
       };
 
       const maxDistArb = this.calidad === 'baja' ? 280 : 460;
       for (let tp = 0; tp < 4; tp++) {
-        poblar(especies[tp].bGeo, especies[tp].bMat, arByType[tp], maxDistArb);
-        poblar(especies[tp].lGeo, especies[tp].lMat, arByType[tp], maxDistArb);
+        poblar(tp, arByType[tp], maxDistArb);
       }
     } catch {
       // Sin naturaleza
@@ -1281,6 +1833,9 @@ class MoguerRealEscena {
 
   update(dt, machinePos, camera) {
     if (this._destruido) return;
+    for (const comp of this.companeros) {
+      comp.update(dt, this.getAlturaSuelo);
+    }
     if (machinePos) {
       this.foco.x = machinePos.x + this.wx0;
       this.foco.z = machinePos.z + this.wz0;
@@ -1316,6 +1871,10 @@ class MoguerRealEscena {
 
   dispose() {
     this._destruido = true;
+    for (const comp of this.companeros) {
+      comp.dispose();
+    }
+    this.companeros = [];
     for (const z of this.zonas) {
       z.detalleCancelado = true;
       this._destruirDetalleGrupo(z);
@@ -1409,24 +1968,27 @@ function hashId(n) {
   return x - Math.floor(x);
 }
 
-function construirMallaCombinada(geometrias, material) {
-  if (!geometrias.length) return null;
+function construirMallaCombinadaConRangos(items, material, propPrefix) {
+  if (!items.length) return null;
   let totalPos = 0, totalIdx = 0, hasUv = true;
-  for (const g of geometrias) {
-    totalPos += g.attributes.position.count;
-    totalIdx += g.index ? g.index.count : g.attributes.position.count;
-    if (!g.attributes.uv) hasUv = false;
+  for (const it of items) {
+    totalPos += it.geom.attributes.position.count;
+    totalIdx += it.geom.index ? it.geom.index.count : it.geom.attributes.position.count;
+    if (!it.geom.attributes.uv) hasUv = false;
   }
   const pos = new Float32Array(totalPos * 3);
   const norm = new Float32Array(totalPos * 3);
   const uv = hasUv ? new Float32Array(totalPos * 2) : null;
   const idx = new Uint32Array(totalIdx);
   let pOff = 0, iOff = 0;
-  for (const g of geometrias) {
+  for (const it of items) {
+    const g = it.geom;
     pos.set(g.attributes.position.array, pOff * 3);
     norm.set(g.attributes.normal.array, pOff * 3);
     if (uv && g.attributes.uv) uv.set(g.attributes.uv.array, pOff * 2);
     const vCount = g.attributes.position.count;
+    it.meta[`${propPrefix}Start`] = pOff;
+    it.meta[`${propPrefix}Count`] = vCount;
     if (g.index) {
       const srcIdx = g.index.array;
       for (let k = 0; k < srcIdx.length; k++) idx[iOff + k] = srcIdx[k] + pOff;
@@ -1446,18 +2008,21 @@ function construirMallaCombinada(geometrias, material) {
   merged.computeBoundingSphere();
   const mesh = new THREE.Mesh(merged, material);
   mesh.castShadow = mesh.receiveShadow = true;
+  for (const it of items) it.meta[`${propPrefix}Mesh`] = mesh;
   return mesh;
 }
 
-async function _crearEntornoMoguerOffline(scene, objetivoConfig, buildingSize, spawnMaquina = [0, 0, 56]) {
+async function _crearEntornoMoguerOffline(scene, objetivoConfig, buildingSize, spawnMaquina = [0, 0, 56], opciones = {}) {
   const group = new THREE.Group();
   group.name = 'Entorno_Moguer_Offline';
   scene.add(group);
 
+  const efectos = opciones.efectos || null;
+  const sonido = opciones.sonido || null;
   const disposableGeoms = [];
   const disposableMats = [];
   const disposableTex = [];
-  const extrasDestruibles = [];
+  const stats = { casas: 0, arboles: 0, bloquesCompanero: 0 };
 
   const datos = await cargarDatosMoguerOffline();
   const centro = objetivoConfig.moguerCentro || [IGLESIA_REAL.wx, IGLESIA_REAL.wz];
@@ -1506,8 +2071,9 @@ async function _crearEntornoMoguerOffline(scene, objetivoConfig, buildingSize, s
     return m;
   });
 
-  const wallGeoms = paletteFachadas.map(() => []);
-  const roofGeoms = paletteTejados.map(() => []);
+  const wallItems = paletteFachadas.map(() => []);
+  const roofItems = paletteTejados.map(() => []);
+  const casasOffline = [];
   const casas = datos.casas || [];
 
   for (let i = 0; i < casas.length; i++) {
@@ -1546,28 +2112,138 @@ async function _crearEntornoMoguerOffline(scene, objetivoConfig, buildingSize, s
     gRoof.rotateX(-Math.PI / 2);
     gRoof.translate(0, altura, 0);
 
-    wallGeoms[i % paletteFachadas.length].push(gWall);
-    roofGeoms[i % paletteTejados.length].push(gRoof);
+    const meta = {
+      w: Math.max(2.5, maxX - minX),
+      d: Math.max(2.5, maxZ - minZ),
+      minX,
+      maxX,
+      minZ,
+      maxZ,
+      altura,
+      center: new THREE.Vector3((minX + maxX) * 0.5, altura * 0.5, (minZ + maxZ) * 0.5),
+      box: new THREE.Box3(new THREE.Vector3(minX, 0, minZ), new THREE.Vector3(maxX, altura + 1, maxZ)),
+      colorMuro: paletteFachadas[i % paletteFachadas.length],
+      colorTecho: paletteTejados[i % paletteTejados.length],
+      hp: Math.min(180, Math.max(46, area * 0.18 + altura * 6.0)),
+      destroyed: false,
+      wallMesh: null,
+      wallStart: 0,
+      wallCount: 0,
+      roofMesh: null,
+      roofStart: 0,
+      roofCount: 0,
+    };
+    casasOffline.push(meta);
+    wallItems[i % paletteFachadas.length].push({ geom: gWall, meta });
+    roofItems[i % paletteTejados.length].push({ geom: gRoof, meta });
   }
 
-  for (let i = 0; i < wallGeoms.length; i++) {
-    const m = construirMallaCombinada(wallGeoms[i], matsFachada[i]);
+  for (let i = 0; i < wallItems.length; i++) {
+    const m = construirMallaCombinadaConRangos(wallItems[i], matsFachada[i], 'wall');
     if (m) { group.add(m); disposableGeoms.push(m.geometry); }
   }
-  for (let i = 0; i < roofGeoms.length; i++) {
-    const m = construirMallaCombinada(roofGeoms[i], matsTejado[i]);
+  for (let i = 0; i < roofItems.length; i++) {
+    const m = construirMallaCombinadaConRangos(roofItems[i], matsTejado[i], 'roof');
     if (m) { group.add(m); disposableGeoms.push(m.geometry); }
   }
+
+  const colapsarMesh = (mesh, start, count) => {
+    const pos = mesh?.geometry?.attributes?.position;
+    if (!pos || count <= 0) return;
+    const end = Math.min(pos.count, start + count);
+    for (let k = start; k < end; k++) pos.setXYZ(k, 0, -500, 0);
+    pos.needsUpdate = true;
+  };
+
+  const derribarOffline = (c, origen, fx, snd) => {
+    if (c.destroyed) return;
+    c.destroyed = true;
+    colapsarMesh(c.wallMesh, c.wallStart, c.wallCount);
+    colapsarMesh(c.roofMesh, c.roofStart, c.roofCount);
+    const fxUse = fx || efectos;
+    if (fxUse) fxUse.spawnEscombrosEdificio(c.center, c.w, c.altura, c.d, c.colorMuro, c.colorTecho, origen, null);
+    const sndUse = snd || sonido;
+    if (sndUse) sndUse.reproducirDerrumbe(5);
+    stats.casas += 1;
+  };
 
   return {
     cieloColor: 0xa4cbe8,
     nieblaColor: 0xc2d8e6,
     nieblaNear: 210,
     nieblaFar: 560,
-    extrasDestruibles,
     getAlturaSuelo: () => 0,
     update() {},
     getInfoMoguer: () => ({ modo: 'offline', calidad: 'offline', zonasBaseCargadas: 0, zonasHdCargadas: 0, companerosCargados: 0 }),
+    aplicarImpactoEntorno(posicion, radio = 10, fuerza = 90, tipo = 'bola', fx = null, snd = null) {
+      let afectados = 0, nuevosDerribados = 0;
+      for (const c of casasOffline) {
+        if (c.destroyed) continue;
+        const d = c.box.distanceToPoint(posicion);
+        if (d > radio + 0.8) continue;
+        c.hp -= fuerza * Math.max(0.28, 1 - d / (radio + 4.5));
+        afectados += 1;
+        if (c.hp <= 0) {
+          derribarOffline(c, posicion, fx, snd);
+          nuevosDerribados += 1;
+        } else if (fx || efectos) {
+          (fx || efectos).emitirImpacto(posicion, 0.55, c.colorMuro, tipo);
+        }
+      }
+      return { afectados, nuevosDerribados, colapsados: 0 };
+    },
+    aplicarEmbestidaChasis(px, pz, radioMaquina = 3.8, velocidad = 0, fx = null, snd = null) {
+      let pushX = 0, pushZ = 0;
+      const orig = new THREE.Vector3(px, 1.5, pz);
+      for (const c of casasOffline) {
+        if (c.destroyed) continue;
+        const cMinX = c.minX - radioMaquina, cMaxX = c.maxX + radioMaquina;
+        const cMinZ = c.minZ - radioMaquina, cMaxZ = c.maxZ + radioMaquina;
+        if (px >= cMinX && px <= cMaxX && pz >= cMinZ && pz <= cMaxZ) {
+          if (velocidad > 2.2) {
+            c.hp -= velocidad * 12;
+            if (c.hp <= 0) { derribarOffline(c, orig, fx, snd); continue; }
+          }
+          const dxL = px - cMinX, dxR = cMaxX - px, dzT = pz - cMinZ, dzB = cMaxZ - pz;
+          const m = Math.min(dxL, dxR, dzT, dzB);
+          if (m === dxL) pushX -= dxL;
+          else if (m === dxR) pushX += dxR;
+          else if (m === dzT) pushZ -= dzT;
+          else pushZ += dzB;
+        }
+      }
+      return { hit: pushX !== 0 || pushZ !== 0, pushX, pushZ };
+    },
+    buscarBlancoEntorno(pos, maxDist = 75) {
+      let bestPt = null, bestDist = maxDist;
+      const tmp = new THREE.Vector3();
+      for (const c of casasOffline) {
+        if (c.destroyed) continue;
+        const d = c.box.distanceToPoint(pos);
+        if (d < bestDist) {
+          c.box.clampPoint(pos, tmp);
+          bestDist = d;
+          bestPt = tmp.clone();
+        }
+      }
+      return bestPt ? { punto: bestPt, distancia: bestDist, tipo: 'casa' } : null;
+    },
+    obtenerPosicionEnRayoEntorno(raycaster) {
+      let bestDist = Infinity, bestPt = null;
+      const hit = new THREE.Vector3();
+      for (const c of casasOffline) {
+        if (c.destroyed) continue;
+        if (raycaster.ray.intersectBox(c.box, hit)) {
+          const d = hit.distanceTo(raycaster.ray.origin);
+          if (d < bestDist && d < 220) {
+            bestDist = d;
+            bestPt = hit.clone();
+          }
+        }
+      }
+      return bestPt;
+    },
+    getEstadisticasEntorno: () => ({ ...stats, total: stats.casas + stats.arboles + stats.bloquesCompanero }),
     dispose() {
       scene.remove(group);
       for (const g of disposableGeoms) g.dispose();
@@ -1586,15 +2262,19 @@ export async function crearEntornoMoguer(scene, objetivoConfig, buildingSize, sp
       nieblaColor: 0xc2d8e6,
       nieblaNear: 380,
       nieblaFar: 1350,
-      extrasDestruibles: [],
       getAlturaSuelo: real.getAlturaSuelo,
       update: (dt, machinePos, camera) => real.update(dt, machinePos, camera),
       getInfoMoguer: () => real.getInfoMoguer(),
+      aplicarImpactoEntorno: (p, r, f, t, fx, snd) => real.aplicarImpactoEntorno(p, r, f, t, fx, snd),
+      aplicarEmbestidaChasis: (x, z, r, v, fx, snd) => real.aplicarEmbestidaChasis(x, z, r, v, fx, snd),
+      buscarBlancoEntorno: (p, maxDist) => real.buscarBlancoEntorno(p, maxDist),
+      obtenerPosicionEnRayoEntorno: (rc) => real.obtenerPosicionEnRayoEntorno(rc),
+      getEstadisticasEntorno: () => real.getEstadisticasEntorno(),
       dispose: () => real.dispose(),
     };
   } catch (err) {
     real.dispose();
     console.warn('Usando entorno Moguer de respaldo offline:', err?.message || err);
-    return _crearEntornoMoguerOffline(scene, objetivoConfig, buildingSize, spawnMaquina);
+    return _crearEntornoMoguerOffline(scene, objetivoConfig, buildingSize, spawnMaquina, opciones);
   }
 }

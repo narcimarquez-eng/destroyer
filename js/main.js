@@ -27,6 +27,8 @@ class DestroyerApp {
       barraProgreso: document.getElementById('barra-progreso'),
       bloques: document.getElementById('hud-bloques'),
       herramienta: document.getElementById('hud-herramienta'),
+      entornoFila: document.getElementById('hud-entorno-fila'),
+      entornoTexto: document.getElementById('hud-entorno-texto'),
       cargaWrap: document.getElementById('hud-carga-wrap'),
       barraCargaAtaque: document.getElementById('barra-carga-ataque'),
       toastColapso: document.getElementById('toast-colapso'),
@@ -263,7 +265,7 @@ class DestroyerApp {
         obj,
         this.edificio.size,
         [spawnX, 0, spawnZ],
-        { renderer: this.renderer, esMovil: this.esMovil }
+        { renderer: this.renderer, esMovil: this.esMovil, efectos: this.efectos, sonido: this.sonido }
       );
 
       this.scene.background = new THREE.Color(this.entorno.cieloColor);
@@ -421,15 +423,26 @@ class DestroyerApp {
 
   _snapCamaraInicial() {
     if (!this.maquina) return;
+    const s = this.escalaMaquina;
     const posM = this.maquina.root.position;
+    const totalYaw = this.maquina.yaw + this.maquina.turretYaw;
     const offset = new THREE.Vector3(
       Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist,
       Math.sin(this.orbitPitch) * this.orbitDist + 7,
       Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist
     );
     this.camSmoothPos.copy(posM).add(offset);
-    const lookY = Math.max(posM.y * 0.5, -4) + Math.min(24 * this.escalaMaquina, (this.edificio?.size.y || 24) * 0.36);
-    this.camSmoothLook.set(posM.x * 0.45, lookY, posM.z * 0.35);
+    const getAltura = this.entorno?.getAlturaSuelo;
+    if (getAltura) {
+      this.camSmoothPos.y = Math.max(this.camSmoothPos.y, getAltura(this.camSmoothPos.x, this.camSmoothPos.z) + 3.5);
+    }
+    const distOrigen = Math.hypot(posM.x, posM.z);
+    const tOrigen = distOrigen < 95 ? 0.48 : Math.max(0, 0.48 * (1 - (distOrigen - 95) / 65));
+    const kC = tOrigen / 0.48;
+    const lookX = posM.x * (1 - tOrigen) + Math.sin(totalYaw) * 9 * (1 - kC);
+    const lookZ = posM.z * (1 - tOrigen) + Math.cos(totalYaw) * 9 * (1 - kC);
+    const lookY = posM.y * (1 - tOrigen) + Math.min(24 * s, (this.edificio?.size.y || 24) * 0.36) * kC + 6.5 * s * (1 - kC);
+    this.camSmoothLook.set(lookX, lookY, lookZ);
     this.camera.position.copy(this.camSmoothPos);
     this.camera.lookAt(this.camSmoothLook);
   }
@@ -455,8 +468,13 @@ class DestroyerApp {
       if (getAltura) {
         desiredPos.y = Math.max(desiredPos.y, getAltura(desiredPos.x, desiredPos.z) + 3.5);
       }
-      const bCenterY = Math.max(posM.y * 0.5, -6) + Math.min(22 * s, (this.edificio?.size.y || 24) * 0.32 + (s - 1) * 8);
-      desiredLook.set(posM.x * 0.55, bCenterY, posM.z * 0.48);
+      const distOrigen = Math.hypot(posM.x, posM.z);
+      const tOrigen = distOrigen < 95 ? 0.48 : Math.max(0, 0.48 * (1 - (distOrigen - 95) / 65));
+      const kC = tOrigen / 0.48;
+      const lookX = posM.x * (1 - tOrigen) + Math.sin(totalYaw) * 9 * (1 - kC);
+      const lookZ = posM.z * (1 - tOrigen) + Math.cos(totalYaw) * 9 * (1 - kC);
+      const bCenterY = posM.y * (1 - tOrigen) + Math.min(22 * s, (this.edificio?.size.y || 24) * 0.32 + (s - 1) * 8) * kC + 6.5 * s * (1 - kC);
+      desiredLook.set(lookX, bCenterY, lookZ);
     } else if (modo === 'cabina') {
       const atras = new THREE.Vector3(-Math.sin(totalYaw), 0, -Math.cos(totalYaw));
       const toolPos = this.maquina.obtenerPosicionHerramienta();
@@ -464,12 +482,15 @@ class DestroyerApp {
       desiredLook.copy(toolPos);
     } else if (modo === 'aerea') {
       const span = Math.max(85, Math.max(this.edificio?.size.x || 90, this.edificio?.size.z || 90) * 0.9);
+      const distOrig = Math.hypot(posM.x, posM.z);
+      const ax = distOrig > 110 ? posM.x : 0;
+      const az = distOrig > 110 ? posM.z : 0;
       desiredPos.set(
-        Math.sin(this.orbitYaw) * span * 0.85,
+        ax + Math.sin(this.orbitYaw) * span * 0.85,
         Math.max(posM.y + 65, (this.edificio?.size.y || 35) * 1.9),
-        Math.cos(this.orbitYaw) * span * 0.85
+        az + Math.cos(this.orbitYaw) * span * 0.85
       );
-      desiredLook.set(0, 10, 0);
+      desiredLook.set(ax, distOrig > 110 ? posM.y + 8 : 10, az);
     } else {
       const lat = new THREE.Vector3(Math.cos(totalYaw), 0, -Math.sin(totalYaw));
       const toolPos = this.maquina.obtenerPosicionHerramienta();
@@ -477,7 +498,7 @@ class DestroyerApp {
       if (getAltura) {
         desiredPos.y = Math.max(desiredPos.y, getAltura(desiredPos.x, desiredPos.z) + 4.2 * s);
       }
-      desiredLook.copy(toolPos).multiplyScalar(0.55).add(new THREE.Vector3(0, posM.y * 0.45 + 6 * s, 0));
+      desiredLook.copy(toolPos).lerp(new THREE.Vector3(posM.x, posM.y + 6 * s, posM.z), 0.35);
     }
 
     const alpha = 1 - Math.exp(-dt * 6.5);
@@ -845,10 +866,16 @@ class DestroyerApp {
   }
 
   _buscarBlancoDelante() {
-    if (!this.edificio || !this.maquina) return null;
+    if (!this.maquina) return null;
     const tip = this.maquina.obtenerPosicionHerramienta();
-    const res = this.edificio.buscarPuntoMasCercano(tip);
-    return res ? res.chunk.center.clone() : null;
+    const resEd = this.edificio ? this.edificio.buscarPuntoMasCercano(tip) : null;
+    const resEnt = this.entorno?.buscarBlancoEntorno
+      ? this.entorno.buscarBlancoEntorno(tip, 65 * this.escalaMaquina)
+      : null;
+    if (resEd && (!resEnt || resEd.distancia <= resEnt.distancia)) {
+      return resEd.chunk.center.clone();
+    }
+    return resEnt ? resEnt.punto.clone() : null;
   }
 
   _intentarGolpeEnPuntero(clientX, clientY) {
@@ -859,7 +886,17 @@ class DestroyerApp {
       -(clientY / window.innerHeight) * 2 + 1
     );
     this.raycaster.setFromCamera(ndc, this.camera);
-    const punto = this.edificio.obtenerPosicionEnRayo(this.raycaster);
+    const ptEd = this.edificio.obtenerPosicionEnRayo(this.raycaster);
+    const ptEnt = this.entorno?.obtenerPosicionEnRayoEntorno
+      ? this.entorno.obtenerPosicionEnRayoEntorno(this.raycaster)
+      : null;
+
+    let punto = ptEd;
+    let desdeEntorno = false;
+    if (ptEnt && (!ptEd || ptEnt.distanceTo(this.raycaster.ray.origin) < ptEd.distanceTo(this.raycaster.ray.origin))) {
+      punto = ptEnt;
+      desdeEntorno = true;
+    }
     if (!punto) return;
 
     const rel = punto.clone().sub(this.maquina.root.position);
@@ -871,13 +908,18 @@ class DestroyerApp {
 
     if (this.maquina.tipo === 'bola') {
       this.maquina.dispararGolpe(punto);
+      if (desdeEntorno && punto.distanceTo(this.maquina.root.position) < 34 * s && this.entorno?.aplicarImpactoEntorno) {
+        this.entorno.aplicarImpactoEntorno(punto, 9 * s, 95 * s, 'bola', this.efectos, this.sonido);
+      }
     } else {
       const shearPos = this.maquina.obtenerPosicionHerramienta();
       if (shearPos.distanceTo(punto) < 16 * s) {
         this.edificio.aplicarImpacto(shearPos, 11 * s, 75 * s, 'cizalla');
+        this.entorno?.aplicarImpactoEntorno?.(shearPos, 11 * s, 75 * s, 'cizalla', this.efectos, this.sonido);
         this.sonido.reproducirCizalla(1.0);
       } else {
         this.edificio.aplicarImpacto(punto, 5.5 * s, 25 * s, 'cizalla');
+        this.entorno?.aplicarImpactoEntorno?.(punto, 6.5 * s, 45 * s, 'cizalla', this.efectos, this.sonido);
         this.sonido.reproducirCizalla(0.6);
       }
     }
@@ -906,6 +948,26 @@ class DestroyerApp {
       }
     }
 
+    if (this.dom.entornoFila && this.dom.entornoTexto) {
+      const est = this.entorno?.getEstadisticasEntorno ? this.entorno.getEstadisticasEntorno() : null;
+      if (est && est.total > 0) {
+        const partes = [];
+        if (est.casas > 0) {
+          partes.push(`${est.casas} ${this.objetivoActual?.entorno === 'moguer' ? (est.casas === 1 ? 'casa' : 'casas') : (est.casas === 1 ? 'edificio' : 'edificios')}`);
+        }
+        if (est.arboles > 0) {
+          partes.push(`${est.arboles} ${est.arboles === 1 ? 'árbol/elem.' : 'árboles/elem.'}`);
+        }
+        if (est.bloquesCompanero > 0) {
+          partes.push(`${est.bloquesCompanero} bloq. mon.`);
+        }
+        this.dom.entornoTexto.textContent = `Entorno: ${partes.join(' · ')}`;
+        this.dom.entornoFila.classList.remove('oculto');
+      } else {
+        this.dom.entornoFila.classList.add('oculto');
+      }
+    }
+
     if (this.maquina) {
       const hud = this.maquina.getEstadoHud();
       this.dom.herramienta.textContent = `${hud.indicadorEtiqueta}: ${hud.indicadorValor}`;
@@ -926,7 +988,7 @@ class DestroyerApp {
       const controles = this._leerControles();
       const getAltura = this.entorno?.getAlturaSuelo || null;
       if (this.maquina) {
-        this.maquina.update(dt, controles, this.edificio, this.entorno?.extrasDestruibles || [], getAltura);
+        this.maquina.update(dt, controles, this.edificio, this.entorno, getAltura);
       }
       if (this.edificio) {
         this.edificio.update(dt, getAltura);
@@ -961,6 +1023,7 @@ class DestroyerApp {
           camaraModo: MODOS_CAMARA[self.camaraModo]?.id,
           herramientaHud: self.maquina ? self.maquina.getEstadoHud() : null,
           progreso: self.edificio ? self.edificio.getProgreso() : null,
+          entornoStats: self.entorno?.getEstadisticasEntorno ? self.entorno.getEstadisticasEntorno() : null,
           objetivosDisponibles: self.catalogo?.objetivos.map((o) => ({ id: o.id, nombre: o.nombre, ciudad: o.ciudad })),
           maquinaPos: self.maquina ? self.maquina.root.position.toArray() : null,
           moguerInfo: self.entorno?.getInfoMoguer ? self.entorno.getInfoMoguer() : null,
@@ -974,9 +1037,37 @@ class DestroyerApp {
         self._actualizarHudEscenario();
       },
       reiniciarObjetivo: () => self.reiniciarObjetivo(),
+      teletransportarA(x, z, rotY = null) {
+        if (!self.maquina) return null;
+        const getAltura = self.entorno?.getAlturaSuelo || null;
+        self.maquina.colocarEn(Number(x) || 0, Number(z) || 0, rotY !== null ? Number(rotY) : self.maquina.yaw, getAltura);
+        self._snapCamaraInicial();
+        return self.maquina.root.position.toArray();
+      },
       golpearEn(x, y, z, radio = 18, fuerza = 140) {
-        if (!self.edificio) return null;
-        return self.edificio.aplicarImpacto(new THREE.Vector3(x, y, z), radio, fuerza, self.maquina?.tipo || 'bola');
+        const pt = new THREE.Vector3(x, y, z);
+        const tipo = self.maquina?.tipo || 'bola';
+        const resEd = self.edificio ? self.edificio.aplicarImpacto(pt, radio, fuerza, tipo) : null;
+        const resEnt = self.entorno?.aplicarImpactoEntorno
+          ? self.entorno.aplicarImpactoEntorno(pt, radio, fuerza, tipo, self.efectos, self.sonido)
+          : null;
+        self._actualizarHudDinamico();
+        return { edificio: resEd, entorno: resEnt };
+      },
+      demolerEntornoCercano() {
+        if (!self.entorno?.buscarBlancoEntorno || !self.maquina) return null;
+        const s = self.escalaMaquina;
+        const blanco = self.entorno.buscarBlancoEntorno(self.maquina.root.position, 95);
+        if (!blanco) return null;
+        const p = blanco.punto.clone();
+        const rel = p.clone().sub(self.maquina.root.position);
+        self.maquina.turretYaw = Math.atan2(rel.x, rel.z) - self.maquina.yaw;
+        if (self.maquina.tipo === 'bola') self.maquina.dispararGolpe(p);
+        const res = self.entorno.aplicarImpactoEntorno(p, 16 * s, 210 * s, self.maquina.tipo, self.efectos, self.sonido);
+        self.sonido.desbloquear();
+        self.sonido.reproducirGolpeBola(1.1);
+        self._actualizarHudDinamico();
+        return { tipo: blanco.tipo, punto: p.toArray(), res };
       },
       acercarYGolpear() {
         if (!self.edificio || !self.maquina) return null;
@@ -999,6 +1090,7 @@ class DestroyerApp {
         const res = self.edificio.aplicarImpacto(p, 16 * s, 155 * s, self.maquina.tipo);
         self.sonido.desbloquear();
         self.sonido.reproducirGolpeBola(1.2);
+        self._actualizarHudDinamico();
         return res;
       },
     };

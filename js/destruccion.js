@@ -136,6 +136,11 @@ export class DestructibleBuilding {
       matNorm.multiplyMatrices(mRotY, mScale).multiply(mTransOrigin);
     }
 
+    if (Array.isArray(this.config.posicionMundo) && this.config.posicionMundo.length >= 3) {
+      const [px, py, pz] = this.config.posicionMundo;
+      matNorm.premultiply(new THREE.Matrix4().makeTranslation(Number(px) || 0, Number(py) || 0, Number(pz) || 0));
+    }
+
     const boxNorm = new THREE.Box3();
     const normalMat = new THREE.Matrix3();
     const vA = new THREE.Vector3();
@@ -371,7 +376,7 @@ export class DestructibleBuilding {
     }
 
     // 5. Construir mallas de fragmentos centradas en su centro de masa
-    const groundThreshold = Math.max(2.8, this.size.y * 0.085);
+    const groundThreshold = boxNorm.min.y + Math.max(2.8, this.size.y * 0.085);
     const invCell = Math.max(sx / nx, sy / ny, sz / nz);
 
     for (let cid = 0; cid < totalSeeds; cid++) {
@@ -701,8 +706,8 @@ export class DestructibleBuilding {
     let pushZ = 0;
     for (const c of this.chunks) {
       if (c.state !== 'intact') continue;
-      // Solo chocar con bloques cercanos al nivel del chasis (< 5.2 m)
-      if (c.boxMin.y > 5.2) continue;
+      // Solo chocar con bloques cercanos al nivel del chasis (< 5.2 m sobre la base)
+      if (c.boxMin.y > this.bounds.min.y + 5.2) continue;
       const cMinX = c.boxMin.x - radioMaquina;
       const cMaxX = c.boxMax.x + radioMaquina;
       const cMinZ = c.boxMin.z - radioMaquina;

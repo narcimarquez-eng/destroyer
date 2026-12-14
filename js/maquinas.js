@@ -438,7 +438,7 @@ export class DemolitionMachine {
     this.chargePower = 0;
   }
 
-  update(dt, controles, edificio, extrasDestruibles = [], getAlturaSuelo = null) {
+  update(dt, controles, edificio, entorno = null, getAlturaSuelo = null) {
     const dtClamped = Math.min(dt, 0.05);
     const s = this.escalaUsuario;
     this.attackCooldown = Math.max(0, this.attackCooldown - dtClamped);
@@ -478,6 +478,13 @@ export class DemolitionMachine {
           }
         }
       }
+      if (entorno?.aplicarEmbestidaChasis) {
+        const colEnt = entorno.aplicarEmbestidaChasis(px, pz, 3.8 * s, Math.abs(this.moveSpeed), this.efectos, this.sonido);
+        if (colEnt && colEnt.hit) {
+          px += colEnt.pushX;
+          pz += colEnt.pushZ;
+        }
+      }
     }
     const groundY = getAlturaSuelo ? getAlturaSuelo(px, pz) : 0;
     this.root.position.set(px, groundY, pz);
@@ -511,7 +518,7 @@ export class DemolitionMachine {
         this.dispararGolpe();
       }
 
-      this._actualizarFisicaPendulo(dtClamped, edificio, extrasDestruibles, getAlturaSuelo);
+      this._actualizarFisicaPendulo(dtClamped, edificio, entorno, getAlturaSuelo);
     } else {
       // R 980 Brazo articulado de 42 m + cizalla hidráulica
       if (controles.altura !== 0) {
@@ -537,14 +544,9 @@ export class DemolitionMachine {
             const res = edificio.aplicarImpacto(shearTip, radio, fuerza, 'cizalla');
             if (res.afectados > 0) impactoAlgo = true;
           }
-          for (const extra of extrasDestruibles) {
-            if (extra.destroyed) continue;
-            if (extra.pos.distanceTo(shearTip) < radio + extra.radius) {
-              extra.hp -= fuerza;
-              impactoAlgo = true;
-              if (this.efectos) this.efectos.emitirImpacto(shearTip, 0.85, 0xeadfca, 'cizalla');
-              if (extra.hp <= 0 && extra.alDestruir) extra.alDestruir();
-            }
+          if (entorno?.aplicarImpactoEntorno) {
+            const resEnt = entorno.aplicarImpactoEntorno(shearTip, radio, fuerza, 'cizalla', this.efectos, this.sonido);
+            if (resEnt.afectados > 0) impactoAlgo = true;
           }
           if (impactoAlgo && this.sonido) {
             this.sonido.reproducirCizalla(1.0);
@@ -564,7 +566,7 @@ export class DemolitionMachine {
     }
   }
 
-  _actualizarFisicaPendulo(dt, edificio, extrasDestruibles, getAlturaSuelo = null) {
+  _actualizarFisicaPendulo(dt, edificio, entorno = null, getAlturaSuelo = null) {
     const s = this.escalaUsuario;
     const effBallR = this.ballRadius * s;
     const tipWorld = this.cableTipLocal.clone().applyMatrix4(this.turretGroup.matrixWorld);
@@ -625,12 +627,10 @@ export class DemolitionMachine {
         }
       }
 
-      for (const extra of extrasDestruibles) {
-        if (extra.destroyed) continue;
-        if (extra.pos.distanceTo(this.ballPos) < 4.5 * s + extra.radius) {
-          extra.hp -= fuerza;
+      if (entorno?.aplicarImpactoEntorno) {
+        const resEnt = entorno.aplicarImpactoEntorno(this.ballPos, radioGolpe, fuerza, 'bola', this.efectos, this.sonido);
+        if (resEnt.afectados > 0) {
           golpeado = true;
-          if (extra.hp <= 0 && extra.alDestruir) extra.alDestruir();
         }
       }
 
