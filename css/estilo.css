@@ -21,7 +21,11 @@
 html, body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
   background: #1b222c;
   color: var(--texto-principal);
   font-family: var(--fuente);
@@ -152,8 +156,12 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
+  gap: 8px;
   margin-bottom: 10px;
+}
+
+.objetivo-titulos {
+  min-width: 0;
 }
 
 .etiqueta-ciudad {
@@ -352,6 +360,16 @@ html, body {
 
 .btn-destacado:hover {
   background: var(--ambar-brillo);
+}
+
+.solo-movil {
+  display: none;
+}
+
+.btn-escala.activo {
+  border-color: var(--ambar-liebherr);
+  background: rgba(229, 154, 24, 0.24);
+  color: var(--ambar-brillo);
 }
 
 /* Banner victoria no bloqueante */
@@ -621,18 +639,302 @@ kbd {
   min-height: 1em;
 }
 
-@media (max-width: 860px) {
-  .hud-top-right {
-    max-width: calc(100vw - 28px);
-    top: auto;
-    bottom: 66px;
-    right: 14px;
-  }
-  .controles-teclas {
+/* Cabina táctil móvil (oculta en escritorio) */
+.controles-movil {
+  display: none;
+}
+
+.joystick-base {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: rgba(18, 22, 28, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  touch-action: none;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.joy-marca {
+  position: absolute;
+  font-size: 0.65rem;
+  color: rgba(255, 255, 255, 0.34);
+  pointer-events: none;
+}
+
+.joy-up { top: 7px; left: 50%; transform: translateX(-50%); }
+.joy-down { bottom: 7px; left: 50%; transform: translateX(-50%); }
+.joy-left { left: 8px; top: 50%; transform: translateY(-50%); }
+.joy-right { right: 8px; top: 50%; transform: translateY(-50%); }
+
+.joystick-perilla {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, var(--ambar-brillo), var(--ambar-liebherr));
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  transform: translate(0px, 0px);
+}
+
+.joystick-etiqueta {
+  position: absolute;
+  bottom: -17px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: rgba(242, 244, 247, 0.72);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+
+.panel-tactil-der {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 192px;
+  touch-action: none;
+}
+
+.btn-tactil,
+.btn-tactil-demoler {
+  appearance: none;
+  border-radius: 9px;
+  font-family: inherit;
+  font-weight: 700;
+  color: var(--texto-principal);
+  touch-action: none;
+  cursor: pointer;
+  min-height: 40px;
+}
+
+.btn-tactil {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(18, 22, 28, 0.84);
+  font-size: 0.75rem;
+  padding: 8px 6px;
+}
+
+.btn-tactil.pulsado,
+.btn-tactil:active {
+  background: rgba(229, 154, 24, 0.34);
+  border-color: var(--ambar-brillo);
+}
+
+.btn-tactil-demoler {
+  grid-column: 1 / -1;
+  border: 1px solid #f57163;
+  background: var(--rojo-alerta);
+  color: #ffffff;
+  font-size: 0.86rem;
+  padding: 11px 10px;
+  box-shadow: 0 6px 18px rgba(220, 60, 44, 0.42);
+}
+
+.btn-tactil-demoler.pulsado,
+.btn-tactil-demoler:active {
+  background: #ff5644;
+  transform: scale(0.97);
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .solo-pc {
     display: none;
   }
-  .hud-bottom-bar {
-    width: calc(100vw - 28px);
-    justify-content: center;
+
+  .solo-movil {
+    display: inline;
+  }
+
+  #hud-controles {
+    display: none !important;
+  }
+
+  .controles-movil {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 0 max(12px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    pointer-events: none;
+    z-index: 22;
+  }
+
+  .hud-top-left {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    width: calc(45vw - 10px);
+    max-width: 245px;
+    padding: 8px 10px;
+  }
+
+  .hud-top-right {
+    top: max(8px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: auto;
+    width: calc(55vw - 14px);
+    max-width: 280px;
+    padding: 7px 8px;
+    gap: 5px;
+  }
+
+  .titulo-objetivo {
+    font-size: 0.86rem;
+    line-height: 1.15;
+  }
+
+  .porcentaje-numero {
+    font-size: 1.18rem;
+  }
+
+  .maquinas-selector {
+    gap: 5px;
+  }
+
+  .btn-maquina {
+    padding: 5px 6px;
+  }
+
+  .maq-info strong {
+    font-size: 0.74rem;
+  }
+
+  .herramientas-fila {
+    gap: 4px;
+  }
+
+  .herramientas-fila .btn-util {
+    padding: 5px 7px;
+    font-size: 0.72rem;
+    min-height: 30px;
+  }
+
+  .banner-victoria {
+    top: auto;
+    bottom: 162px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
   }
 }
+
+@media (max-width: 640px) {
+  .maq-key,
+  .maq-info small,
+  .porcentaje-sub,
+  #hud-bloques {
+    display: none;
+  }
+
+  .objetivo-cabecera {
+    margin-bottom: 6px;
+  }
+
+  .barra-demolicion-fondo {
+    margin-bottom: 5px;
+  }
+
+  .telemetria-fila {
+    font-size: 0.7rem;
+  }
+
+  .drawer-panel {
+    width: 100vw;
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+
+  .drawer-panel .btn-util,
+  .tarjeta-objetivo {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 400px) {
+  .form-carga-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .joystick-base {
+    width: 104px;
+    height: 104px;
+  }
+
+  .joystick-perilla {
+    width: 42px;
+    height: 42px;
+  }
+
+  .panel-tactil-der {
+    width: 174px;
+  }
+}
+
+@media (max-height: 500px) and (max-width: 960px), (max-height: 500px) and (pointer: coarse) {
+  .maq-key,
+  .maq-info small,
+  .porcentaje-sub,
+  #hud-bloques {
+    display: none;
+  }
+
+  .hud-top-left {
+    width: 215px;
+    max-width: 42vw;
+    padding: 6px 9px;
+  }
+
+  .hud-top-right {
+    width: 268px;
+    max-width: 52vw;
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .controles-movil {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  .joystick-base {
+    width: 92px;
+    height: 92px;
+  }
+
+  .joystick-perilla {
+    width: 38px;
+    height: 38px;
+  }
+
+  .joystick-etiqueta {
+    display: none;
+  }
+
+  .panel-tactil-der {
+    width: 176px;
+    gap: 4px;
+  }
+
+  .btn-tactil {
+    min-height: 32px;
+    padding: 5px 5px;
+    font-size: 0.7rem;
+  }
+
+  .btn-tactil-demoler {
+    min-height: 36px;
+    padding: 6px 8px;
+    font-size: 0.78rem;
+  }
+}
+

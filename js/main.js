@@ -32,13 +32,25 @@ class DestroyerApp {
       toastColapso: document.getElementById('toast-colapso'),
       btnHs8100: document.getElementById('btn-maq-hs8100'),
       btnR980: document.getElementById('btn-maq-r980'),
-      btnObjetivos: document.getElementById('btn-abrir-objetivos'),
+      btnAbrirObjetivos: document.getElementById('btn-abrir-objetivos'),
+      btnEscala: document.getElementById('btn-escala'),
+      txtEscalaVal: document.getElementById('txt-escala-val'),
       btnCamara: document.getElementById('btn-camara'),
+      txtCamaraPc: document.getElementById('txt-camara-pc'),
       btnReiniciar: document.getElementById('btn-reiniciar'),
       btnSonido: document.getElementById('btn-sonido'),
+      txtSonidoPc: document.getElementById('txt-sonido-pc'),
+      txtSonidoMovil: document.getElementById('txt-sonido-movil'),
       btnAtacar: document.getElementById('btn-atacar'),
       btnSubir: document.getElementById('btn-subir'),
       btnBajar: document.getElementById('btn-bajar'),
+      joystickOrugas: document.getElementById('joystick-orugas'),
+      joystickPerilla: document.getElementById('joystick-perilla'),
+      btnMovIzq: document.getElementById('btn-mov-izq'),
+      btnMovDer: document.getElementById('btn-mov-der'),
+      btnMovSubir: document.getElementById('btn-mov-subir'),
+      btnMovBajar: document.getElementById('btn-mov-bajar'),
+      btnMovAtacar: document.getElementById('btn-mov-atacar'),
       bannerVictoria: document.getElementById('banner-victoria'),
       victoriaSub: document.getElementById('victoria-sub'),
       btnSiguienteObjetivo: document.getElementById('btn-siguiente-objetivo'),
@@ -52,15 +64,19 @@ class DestroyerApp {
       estadoCargaLocal: document.getElementById('estado-carga-local'),
     };
 
+    this.esMovil = window.innerWidth <= 900 || window.matchMedia('(pointer: coarse)').matches;
+    this.escalaMaquina = 1;
+
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.8, 1800);
+    this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / Math.max(1, window.innerHeight), 0.8, 1800);
+    this._actualizarFovCamara();
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.esMovil ? 1.5 : 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -91,6 +107,16 @@ class DestroyerApp {
     this.pointerAttack = false;
     this.holdUp = false;
     this.holdDown = false;
+    this.joyAvance = 0;
+    this.joyGiro = 0;
+    this.touchFlags = {
+      rotIzq: false,
+      rotDer: false,
+      subir: false,
+      bajar: false,
+      atacar: false,
+    };
+
     this.victoriaMostrada = false;
     this.ultimoCollapseToast = 0;
     this.transicionando = false;
@@ -100,6 +126,15 @@ class DestroyerApp {
     this._vincularEventos();
   }
 
+  _actualizarFovCamara() {
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    const aspect = w / h;
+    this.camera.aspect = aspect;
+    this.camera.fov = aspect < 0.85 ? 62 : 52;
+    this.camera.updateProjectionMatrix();
+  }
+
   _configurarLuces() {
     const hemi = new THREE.HemisphereLight(0xf6f9ff, 0x8d8171, 1.05);
     this.scene.add(hemi);
@@ -107,7 +142,8 @@ class DestroyerApp {
     const sun = new THREE.DirectionalLight(0xfff6e8, 2.15);
     sun.position.set(140, 220, 130);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    const shadowRes = this.esMovil ? 1024 : 2048;
+    sun.shadow.mapSize.set(shadowRes, shadowRes);
     sun.shadow.camera.near = 20;
     sun.shadow.camera.far = 700;
     const d = 220;
@@ -144,6 +180,22 @@ class DestroyerApp {
     this._bucle();
   }
 
+  setEscalaMaquina(factor) {
+    const nuevo = Number(factor) >= 1.5 ? 2 : 1;
+    const anterior = this.escalaMaquina;
+    this.escalaMaquina = nuevo;
+
+    if (this.maquina) {
+      this.maquina.setEscala(nuevo, this.edificio);
+    }
+    if (nuevo > anterior) {
+      this.orbitDist = Math.max(this.orbitDist, Math.min(130, this.orbitDist * 1.32));
+    } else if (nuevo < anterior) {
+      this.orbitDist = Math.max(38, this.orbitDist / 1.25);
+    }
+    this._actualizarHudEscenario();
+  }
+
   async cargarEscenario(objetivoId, maquinaId = null) {
     if (this.transicionando) return;
     this.transicionando = true;
@@ -158,7 +210,6 @@ class DestroyerApp {
     this._actualizarProgresoCarga(25, `Preparando estructura: ${obj.nombre}…`);
 
     try {
-      // Limpiar escenario previo
       if (this.edificio) {
         this.edificio.dispose();
         this.edificio = null;
@@ -183,7 +234,7 @@ class DestroyerApp {
 
       // Calcular posición de aparición segura sin tocar fachadas
       const spawnX = Number(obj.spawnMaquina?.[0]) || 0;
-      const margenHerramienta = maqCfg.tipo === 'cizalla' ? 30 : 22;
+      const margenHerramienta = (maqCfg.tipo === 'cizalla' ? 30 : 22) * this.escalaMaquina;
       const spawnZ = Math.max(
         Number(obj.spawnMaquina?.[2]) || 48,
         Math.ceil(this.edificio.bounds.max.z + margenHerramienta)
@@ -206,16 +257,18 @@ class DestroyerApp {
         this.entorno.nieblaFar
       );
 
-      // 3. Cargar máquina demolidora articulada
+      // 3. Cargar máquina demolidora articulada con la escala activa (1x o 2x)
       this._actualizarProgresoCarga(85, `Desplegando ${maqCfg.nombre}…`);
       this.maquina = new DemolitionMachine(this.scene, maqCfg, this.efectos, this.sonido);
       await this.maquina.cargar();
       this.maquina.colocarEn(spawnX, spawnZ, rotY);
+      this.maquina.setEscala(this.escalaMaquina, this.edificio);
 
       // Ajustar cámara orbital inicial mirando a máquina + objetivo
       this.orbitYaw = 0.52;
       this.orbitPitch = 0.34;
-      this.orbitDist = Math.max(46, Math.min(82, Math.max(this.edificio.size.x, this.edificio.size.z) * 0.28 + 30));
+      const baseDist = Math.max(46, Math.min(82, Math.max(this.edificio.size.x, this.edificio.size.z) * 0.28 + 30));
+      this.orbitDist = this.escalaMaquina > 1 ? Math.min(145, baseDist * 1.32) : baseDist;
       this._snapCamaraInicial();
 
       this._actualizarHudEscenario();
@@ -248,13 +301,13 @@ class DestroyerApp {
       this.maquina = new DemolitionMachine(this.scene, maqCfg, this.efectos, this.sonido);
       await this.maquina.cargar();
 
-      // Mantener la posición evitando que la pluma larga de R 980 nazca dentro de un muro
       let safeZ = prevPos.z;
       if (this.edificio && maqCfg.tipo === 'cizalla') {
-        const col = this.edificio.colisionarCirculo(prevPos.x, safeZ, 5.5);
-        if (col.hit) safeZ += 12;
+        const col = this.edificio.colisionarCirculo(prevPos.x, safeZ, 5.5 * this.escalaMaquina);
+        if (col.hit) safeZ += 12 * this.escalaMaquina;
       }
       this.maquina.colocarEn(prevPos.x, safeZ, prevYaw);
+      this.maquina.setEscala(this.escalaMaquina, this.edificio);
       this._actualizarHudEscenario();
     } finally {
       this.transicionando = false;
@@ -293,10 +346,19 @@ class DestroyerApp {
     this.dom.btnHs8100.classList.toggle('activo', this.maquinaConfig.id === 'hs8100');
     this.dom.btnR980.classList.toggle('activo', this.maquinaConfig.id === 'r980');
 
-    this.dom.btnAtacar.textContent = this.maquinaConfig.tipo === 'bola'
-      ? 'Lanzar bola (Espacio)'
-      : 'Morder cizalla (Espacio)';
-    this.dom.btnCamara.textContent = `Cámara: ${MODOS_CAMARA[this.camaraModo].nombre}`;
+    const es2x = this.escalaMaquina >= 2;
+    this.dom.btnEscala.classList.toggle('activo', es2x);
+    this.dom.btnEscala.setAttribute('aria-pressed', String(es2x));
+    this.dom.txtEscalaVal.textContent = `${this.escalaMaquina}×`;
+
+    const esBola = this.maquinaConfig.tipo === 'bola';
+    this.dom.btnAtacar.textContent = esBola ? 'Lanzar bola (Espacio)' : 'Morder cizalla (Espacio)';
+    if (this.dom.btnMovAtacar) {
+      this.dom.btnMovAtacar.textContent = esBola ? 'Lanzar bola' : 'Morder cizalla';
+    }
+    if (this.dom.txtCamaraPc) {
+      this.dom.txtCamaraPc.textContent = `Cámara: ${MODOS_CAMARA[this.camaraModo].nombre}`;
+    }
   }
 
   _renderListaObjetivos() {
@@ -342,13 +404,14 @@ class DestroyerApp {
       Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch) * this.orbitDist
     );
     this.camSmoothPos.copy(posM).add(offset);
-    this.camSmoothLook.set(posM.x * 0.45, Math.min(22, (this.edificio?.size.y || 24) * 0.36), posM.z * 0.35);
+    this.camSmoothLook.set(posM.x * 0.45, Math.min(24 * this.escalaMaquina, (this.edificio?.size.y || 24) * 0.36), posM.z * 0.35);
     this.camera.position.copy(this.camSmoothPos);
     this.camera.lookAt(this.camSmoothLook);
   }
 
   _actualizarCamara(dt) {
     if (!this.maquina) return;
+    const s = this.escalaMaquina;
     const posM = this.maquina.root.position;
     const totalYaw = this.maquina.yaw + this.maquina.turretYaw;
     const modo = MODOS_CAMARA[this.camaraModo].id;
@@ -360,15 +423,15 @@ class DestroyerApp {
       const dist = this.orbitDist;
       desiredPos.set(
         posM.x + Math.sin(this.orbitYaw) * Math.cos(this.orbitPitch) * dist,
-        Math.max(4, posM.y + Math.sin(this.orbitPitch) * dist + 5),
+        Math.max(4, posM.y + Math.sin(this.orbitPitch) * dist + 5 * s),
         posM.z + Math.cos(this.orbitYaw) * Math.cos(this.orbitPitch) * dist
       );
-      const bCenterY = Math.min(20, (this.edificio?.size.y || 24) * 0.32);
+      const bCenterY = Math.min(22 * s, (this.edificio?.size.y || 24) * 0.32 + (s - 1) * 8);
       desiredLook.set(posM.x * 0.55, bCenterY, posM.z * 0.48);
     } else if (modo === 'cabina') {
       const atras = new THREE.Vector3(-Math.sin(totalYaw), 0, -Math.cos(totalYaw));
       const toolPos = this.maquina.obtenerPosicionHerramienta();
-      desiredPos.copy(posM).addScaledVector(atras, 16).add(new THREE.Vector3(2.4, 9.2, 0));
+      desiredPos.copy(posM).addScaledVector(atras, 16 * s).add(new THREE.Vector3(2.4 * s, 9.2 * s, 0));
       desiredLook.copy(toolPos);
     } else if (modo === 'aerea') {
       const span = Math.max(85, Math.max(this.edificio?.size.x || 90, this.edificio?.size.z || 90) * 0.9);
@@ -379,11 +442,10 @@ class DestroyerApp {
       );
       desiredLook.set(0, 10, 0);
     } else {
-      // A pie de obra lateral dramático
       const lat = new THREE.Vector3(Math.cos(totalYaw), 0, -Math.sin(totalYaw));
       const toolPos = this.maquina.obtenerPosicionHerramienta();
-      desiredPos.copy(posM).addScaledVector(lat, 24).add(new THREE.Vector3(0, 4.2, 16));
-      desiredLook.copy(toolPos).multiplyScalar(0.55).add(new THREE.Vector3(0, 6, 0));
+      desiredPos.copy(posM).addScaledVector(lat, 24 * s).add(new THREE.Vector3(0, 4.2 * s, 16 * s));
+      desiredLook.copy(toolPos).multiplyScalar(0.55).add(new THREE.Vector3(0, 6 * s, 0));
     }
 
     const alpha = 1 - Math.exp(-dt * 6.5);
@@ -394,8 +456,8 @@ class DestroyerApp {
   }
 
   _leerControles() {
-    let avance = 0;
-    let giroChasis = 0;
+    let avance = this.joyAvance;
+    let giroChasis = this.joyGiro;
     let giroTorreta = 0;
     let altura = 0;
 
@@ -404,24 +466,153 @@ class DestroyerApp {
     if (this.teclas.has('KeyA')) giroChasis += 1;
     if (this.teclas.has('KeyD')) giroChasis -= 1;
 
-    if (this.teclas.has('KeyQ') || this.teclas.has('ArrowLeft')) giroTorreta += 1;
-    if (this.teclas.has('KeyE') || this.teclas.has('ArrowRight')) giroTorreta -= 1;
+    if (this.teclas.has('KeyQ') || this.teclas.has('ArrowLeft') || this.touchFlags.rotIzq) giroTorreta += 1;
+    if (this.teclas.has('KeyE') || this.teclas.has('ArrowRight') || this.touchFlags.rotDer) giroTorreta -= 1;
 
-    if (this.teclas.has('KeyR') || this.holdUp) altura += 1;
-    if (this.teclas.has('KeyF') || this.holdDown) altura -= 1;
+    if (this.teclas.has('KeyR') || this.holdUp || this.touchFlags.subir) altura += 1;
+    if (this.teclas.has('KeyF') || this.holdDown || this.touchFlags.bajar) altura -= 1;
 
-    const atacar = this.teclas.has('Space') || this.pointerAttack;
+    const atacar = this.teclas.has('Space') || this.pointerAttack || this.touchFlags.atacar;
     const turbo = this.teclas.has('ShiftLeft') || this.teclas.has('ShiftRight');
 
-    return { avance, giroChasis, giroTorreta, altura, atacar, turbo };
+    return {
+      avance: THREE.MathUtils.clamp(avance, -1, 1),
+      giroChasis: THREE.MathUtils.clamp(giroChasis, -1, 1),
+      giroTorreta: THREE.MathUtils.clamp(giroTorreta, -1, 1),
+      altura: THREE.MathUtils.clamp(altura, -1, 1),
+      atacar,
+      turbo,
+    };
+  }
+
+  _capturarPunteroSeguro(el, pointerId) {
+    try {
+      el.setPointerCapture(pointerId);
+    } catch {
+      // Eventos sintéticos pueden carecer de captura activa
+    }
+  }
+
+  _vincularControlesMoviles() {
+    const joy = this.dom.joystickOrugas;
+    const perilla = this.dom.joystickPerilla;
+    let joyPointerId = null;
+
+    const actualizarJoystick = (clientX, clientY) => {
+      const rect = joy.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const maxR = Math.max(24, rect.width * 0.36);
+
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+
+      const nx = dx / maxR;
+      const ny = dy / maxR;
+      const mag = Math.hypot(nx, ny);
+      if (mag < 0.12) {
+        this.joyAvance = 0;
+        this.joyGiro = 0;
+      } else {
+        this.joyAvance = THREE.MathUtils.clamp(-ny, -1, 1);
+        this.joyGiro = THREE.MathUtils.clamp(-nx, -1, 1);
+      }
+      perilla.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+    };
+
+    const soltarJoystick = () => {
+      joyPointerId = null;
+      this.joyAvance = 0;
+      this.joyGiro = 0;
+      perilla.style.transform = 'translate(0px, 0px)';
+    };
+
+    if (joy) {
+      joy.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        this.sonido.desbloquear();
+        if (joyPointerId !== null) return;
+        joyPointerId = e.pointerId;
+        this._capturarPunteroSeguro(joy, e.pointerId);
+        actualizarJoystick(e.clientX, e.clientY);
+      });
+
+      joy.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== joyPointerId) return;
+        e.stopPropagation();
+        actualizarJoystick(e.clientX, e.clientY);
+      });
+
+      const finJoy = (e) => {
+        if (e.pointerId !== joyPointerId) return;
+        e.stopPropagation();
+        soltarJoystick();
+      };
+      joy.addEventListener('pointerup', finJoy);
+      joy.addEventListener('pointercancel', finJoy);
+    }
+
+    const vincularBotonSostenido = (el, flagKey, alPulsar = null, alSoltar = null) => {
+      if (!el) return;
+      let activoId = null;
+
+      el.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        this.sonido.desbloquear();
+        activoId = e.pointerId;
+        this._capturarPunteroSeguro(el, e.pointerId);
+        this.touchFlags[flagKey] = true;
+        el.classList.add('pulsado');
+        if (alPulsar) alPulsar();
+      });
+
+      const fin = (e) => {
+        if (activoId !== null && e.pointerId !== activoId) return;
+        e.stopPropagation();
+        activoId = null;
+        this.touchFlags[flagKey] = false;
+        el.classList.remove('pulsado');
+        if (alSoltar) alSoltar(e.type);
+      };
+
+      el.addEventListener('pointerup', fin);
+      el.addEventListener('pointercancel', fin);
+    };
+
+    vincularBotonSostenido(this.dom.btnMovIzq, 'rotIzq');
+    vincularBotonSostenido(this.dom.btnMovDer, 'rotDer');
+    vincularBotonSostenido(this.dom.btnMovSubir, 'subir');
+    vincularBotonSostenido(this.dom.btnMovBajar, 'bajar');
+
+    let ataqueDownTime = 0;
+    vincularBotonSostenido(
+      this.dom.btnMovAtacar,
+      'atacar',
+      () => {
+        ataqueDownTime = performance.now();
+      },
+      (tipoFin) => {
+        if (tipoFin === 'pointerup' && this.maquina?.tipo === 'bola' && performance.now() - ataqueDownTime < 260) {
+          this.maquina.dispararGolpe(this._buscarBlancoDelante());
+        }
+      }
+    );
   }
 
   _vincularEventos() {
-    window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
-      this.camera.updateProjectionMatrix();
+    const manejarRedimension = () => {
+      this.esMovil = window.innerWidth <= 900 || window.matchMedia('(pointer: coarse)').matches;
+      this._actualizarFovCamara();
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.esMovil ? 1.5 : 2));
       this.renderer.setSize(window.innerWidth, window.innerHeight);
-    });
+    };
+    window.addEventListener('resize', manejarRedimension);
+    window.addEventListener('orientationchange', () => setTimeout(manejarRedimension, 60));
 
     window.addEventListener('keydown', (e) => {
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
@@ -437,6 +628,8 @@ class DestroyerApp {
         this.cambiarMaquina('hs8100');
       } else if (e.code === 'Digit2') {
         this.cambiarMaquina('r980');
+      } else if (e.code === 'KeyX') {
+        this.setEscalaMaquina(this.escalaMaquina === 1 ? 2 : 1);
       } else if (e.code === 'KeyC') {
         this.camaraModo = (this.camaraModo + 1) % MODOS_CAMARA.length;
         this._actualizarHudEscenario();
@@ -454,48 +647,86 @@ class DestroyerApp {
       this.teclas.delete(e.code);
     });
 
-    // Órbita con ratón/táctil + clic directo sobre el edificio para dirigir golpe
-    let dragging = false;
-    let draggedDist = 0;
-    let lastX = 0;
-    let lastY = 0;
+    // Órbita con 1 dedo/ratón + zoom con pellizco de 2 dedos + toque directo en edificio
+    const canvasPointers = new Map();
+    let lastPinchDist = null;
+    let hadPinch = false;
+
+    const distanciaEntreDos = () => {
+      const vals = Array.from(canvasPointers.values());
+      if (vals.length < 2) return 0;
+      return Math.hypot(vals[0].x - vals[1].x, vals[0].y - vals[1].y);
+    };
 
     this.canvas.addEventListener('pointerdown', (e) => {
       this.sonido.desbloquear();
-      dragging = true;
-      draggedDist = 0;
-      lastX = e.clientX;
-      lastY = e.clientY;
-    });
-
-    window.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      draggedDist += Math.hypot(dx, dy);
-      lastX = e.clientX;
-      lastY = e.clientY;
-
-      this.orbitYaw -= dx * 0.006;
-      this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + dy * 0.005, 0.08, 1.15);
-    });
-
-    window.addEventListener('pointerup', (e) => {
-      if (dragging && draggedDist < 6 && e.target === this.canvas) {
-        this._intentarGolpeEnPuntero(e.clientX, e.clientY);
+      this._capturarPunteroSeguro(this.canvas, e.pointerId);
+      canvasPointers.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        moved: 0,
+        downTime: performance.now(),
+      });
+      if (canvasPointers.size === 2) {
+        hadPinch = true;
+        lastPinchDist = distanciaEntreDos();
       }
-      dragging = false;
-      this.pointerAttack = false;
     });
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      const entry = canvasPointers.get(e.pointerId);
+      if (!entry) return;
+
+      const dx = e.clientX - entry.x;
+      const dy = e.clientY - entry.y;
+      entry.x = e.clientX;
+      entry.y = e.clientY;
+      entry.moved += Math.hypot(dx, dy);
+
+      if (canvasPointers.size === 1) {
+        this.orbitYaw -= dx * 0.006;
+        this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + dy * 0.005, 0.08, 1.15);
+      } else if (canvasPointers.size >= 2) {
+        const dNow = distanciaEntreDos();
+        if (lastPinchDist !== null) {
+          const delta = dNow - lastPinchDist;
+          this.orbitDist = THREE.MathUtils.clamp(this.orbitDist - delta * 0.25, 18, 260);
+        }
+        lastPinchDist = dNow;
+      }
+    });
+
+    const finPunteroCanvas = (e) => {
+      const entry = canvasPointers.get(e.pointerId);
+      canvasPointers.delete(e.pointerId);
+      if (canvasPointers.size < 2) {
+        lastPinchDist = null;
+      }
+      if (entry && canvasPointers.size === 0) {
+        const fueToqueCorto = !hadPinch && entry.moved < 10 && performance.now() - entry.downTime < 320;
+        hadPinch = false;
+        if (fueToqueCorto && e.type === 'pointerup') {
+          this._intentarGolpeEnPuntero(e.clientX, e.clientY);
+        }
+      }
+      this.pointerAttack = false;
+    };
+
+    this.canvas.addEventListener('pointerup', finPunteroCanvas);
+    this.canvas.addEventListener('pointercancel', finPunteroCanvas);
 
     this.canvas.addEventListener('wheel', (e) => {
-      this.orbitDist = THREE.MathUtils.clamp(this.orbitDist + e.deltaY * 0.05, 18, 240);
+      this.orbitDist = THREE.MathUtils.clamp(this.orbitDist + e.deltaY * 0.05, 18, 260);
     }, { passive: true });
 
     // Botones HUD
     this.dom.btnHs8100.addEventListener('click', () => { this.sonido.desbloquear(); this.cambiarMaquina('hs8100'); });
     this.dom.btnR980.addEventListener('click', () => { this.sonido.desbloquear(); this.cambiarMaquina('r980'); });
-    this.dom.btnObjetivos.addEventListener('click', () => this.abrirDrawer());
+    this.dom.btnEscala.addEventListener('click', () => {
+      this.sonido.desbloquear();
+      this.setEscalaMaquina(this.escalaMaquina === 1 ? 2 : 1);
+    });
+    this.dom.btnAbrirObjetivos.addEventListener('click', () => this.abrirDrawer());
     this.dom.btnCerrarDrawer.addEventListener('click', () => this.cerrarDrawer());
     this.dom.drawer.addEventListener('click', (e) => {
       if (e.target === this.dom.drawer) this.cerrarDrawer();
@@ -525,6 +756,8 @@ class DestroyerApp {
 
     this.dom.btnSubir.addEventListener('pointerdown', () => { this.holdUp = true; });
     this.dom.btnBajar.addEventListener('pointerdown', () => { this.holdDown = true; });
+
+    this._vincularControlesMoviles();
 
     this.dom.btnSiguienteObjetivo.addEventListener('click', () => {
       if (!this.catalogo || !this.objetivoActual) return;
@@ -570,7 +803,12 @@ class DestroyerApp {
   _alternarSonido() {
     this.sonido.desbloquear();
     this.sonido.setSilenciado(!this.sonido.silenciado);
-    this.dom.btnSonido.textContent = this.sonido.silenciado ? 'Audio: OFF' : 'Audio: ON';
+    if (this.dom.txtSonidoPc) {
+      this.dom.txtSonidoPc.textContent = this.sonido.silenciado ? 'Audio: OFF' : 'Audio: ON';
+    }
+    if (this.dom.txtSonidoMovil) {
+      this.dom.txtSonidoMovil.textContent = this.sonido.silenciado ? 'OFF' : 'ON';
+    }
     this.dom.btnSonido.setAttribute('aria-pressed', String(this.sonido.silenciado));
   }
 
@@ -583,6 +821,7 @@ class DestroyerApp {
 
   _intentarGolpeEnPuntero(clientX, clientY) {
     if (!this.edificio || !this.maquina) return;
+    const s = this.escalaMaquina;
     const ndc = new THREE.Vector2(
       (clientX / window.innerWidth) * 2 - 1,
       -(clientY / window.innerHeight) * 2 + 1
@@ -591,7 +830,6 @@ class DestroyerApp {
     const punto = this.edificio.obtenerPosicionEnRayo(this.raycaster);
     if (!punto) return;
 
-    // Orientar ligeramente la torreta hacia donde el usuario hace clic
     const rel = punto.clone().sub(this.maquina.root.position);
     const desiredTotalYaw = Math.atan2(rel.x, rel.z);
     let diff = desiredTotalYaw - (this.maquina.yaw + this.maquina.turretYaw);
@@ -602,13 +840,12 @@ class DestroyerApp {
     if (this.maquina.tipo === 'bola') {
       this.maquina.dispararGolpe(punto);
     } else {
-      // Cizalla: muerde si está dentro del alcance cercano del brazo
       const shearPos = this.maquina.obtenerPosicionHerramienta();
-      if (shearPos.distanceTo(punto) < 16) {
-        this.edificio.aplicarImpacto(shearPos, 11, 75, 'cizalla');
+      if (shearPos.distanceTo(punto) < 16 * s) {
+        this.edificio.aplicarImpacto(shearPos, 11 * s, 75 * s, 'cizalla');
         this.sonido.reproducirCizalla(1.0);
       } else {
-        this.edificio.aplicarImpacto(punto, 5.5, 25, 'cizalla');
+        this.edificio.aplicarImpacto(punto, 5.5 * s, 25 * s, 'cizalla');
         this.sonido.reproducirCizalla(0.6);
       }
     }
@@ -679,12 +916,15 @@ class DestroyerApp {
           ciudad: self.objetivoActual?.ciudad,
           entorno: self.objetivoActual?.entorno,
           maquinaId: self.maquinaConfig?.id,
+          escalaMaquina: self.escalaMaquina,
           camaraModo: MODOS_CAMARA[self.camaraModo]?.id,
+          herramientaHud: self.maquina ? self.maquina.getEstadoHud() : null,
           progreso: self.edificio ? self.edificio.getProgreso() : null,
           objetivosDisponibles: self.catalogo?.objetivos.map((o) => ({ id: o.id, nombre: o.nombre, ciudad: o.ciudad })),
           maquinaPos: self.maquina ? self.maquina.root.position.toArray() : null,
         };
       },
+      setEscalaMaquina: (factor) => self.setEscalaMaquina(factor),
       cambiarObjetivo: (id) => self.cargarEscenario(id, self.maquinaConfig?.id),
       cambiarMaquina: (id) => self.cambiarMaquina(id),
       cambiarCamara: (idx) => {
@@ -698,22 +938,22 @@ class DestroyerApp {
       },
       acercarYGolpear() {
         if (!self.edificio || !self.maquina) return null;
+        const s = self.escalaMaquina;
         const tip = self.maquina.obtenerPosicionHerramienta();
         const blanco = self.edificio.buscarPuntoMasCercano(tip);
         if (!blanco) return null;
         const p = blanco.chunk.center.clone();
-        // Acercar máquina si hace falta y aplicar golpe real
         const dir = p.clone().sub(self.maquina.root.position);
         dir.y = 0;
-        if (dir.length() > 14) {
-          const distStop = self.maquina.tipo === 'bola' ? 11 : 19;
+        if (dir.length() > 14 * s) {
+          const distStop = (self.maquina.tipo === 'bola' ? 11 : 19) * s;
           const targetBase = p.clone().addScaledVector(dir.normalize(), -distStop);
           self.maquina.colocarEn(targetBase.x, targetBase.z, Math.atan2(p.x - targetBase.x, p.z - targetBase.z));
         }
         if (self.maquina.tipo === 'bola') {
           self.maquina.dispararGolpe(p);
         }
-        const res = self.edificio.aplicarImpacto(p, 16, 155, self.maquina.tipo);
+        const res = self.edificio.aplicarImpacto(p, 16 * s, 155 * s, self.maquina.tipo);
         self.sonido.desbloquear();
         self.sonido.reproducirGolpeBola(1.2);
         return res;

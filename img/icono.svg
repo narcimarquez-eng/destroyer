@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="26" fill="#12151a"/>
+  <rect x="8" y="8" width="112" height="112" rx="20" fill="none" stroke="#e59a18" stroke-width="4" opacity="0.5"/>
+  <!-- Pluma de celosía inclinada -->
+  <path d="M26 102 L68 22 L76 26 L36 102 Z" fill="#e59a18"/>
+  <path d="M31 86 L46 78 M41 68 L56 60 M51 50 L66 42" stroke="#12151a" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Orugas -->
+  <rect x="16" y="96" width="44" height="14" rx="7" fill="#2c333f" stroke="#a6b0bd" stroke-width="2.5"/>
+  <!-- Cable de izado -->
+  <line x1="72" y1="24" x2="92" y2="66" stroke="#a6b0bd" stroke-width="3" stroke-linecap="round"/>
+  <!-- Bola pesada de demolición -->
+  <circle cx="92" cy="80" r="18" fill="#3a424e" stroke="#f6b93b" stroke-width="3"/>
+  <circle cx="86" cy="74" r="5" fill="#707c8f" opacity="0.7"/>
+</svg>

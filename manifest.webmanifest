@@ -1,0 +1,19 @@
+{
+  "name": "Destroyer 3D — Demolición",
+  "short_name": "Destroyer 3D",
+  "description": "Juego 3D de demolición con máquinas Liebherr sobre Spotify Camp Nou, Santiago Bernabéu, Moguer real y tus propios modelos GLB.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#12151a",
+  "theme_color": "#12151a",
+  "icons": [
+    {
+      "src": "./img/icono.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

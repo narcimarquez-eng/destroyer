@@ -19,14 +19,24 @@ Aplicación web 3D de demolición interactiva desarrollada con Three.js y físic
 - **Desde la propia aplicación**: pulsa **Objetivos / + GLB** (tecla `O`) o arrastra y suelta cualquier archivo `.glb` sobre la ventana eligiendo su tamaño y entorno (`Moguer`, `Barcelona`, `Madrid` o `Zona de demolición`).
 
 ## Controles
+
+### Ordenador
 - `W` / `S` · `↑` / `↓`: avanzar y retroceder orugas (`Shift` para más empuje)
 - `A` / `D`: girar orugas
 - `Q` / `E` · `←` / `→`: rotar torreta 360°
 - `R` / `F`: subir y bajar bola o brazo alto
 - `Espacio` o clic sobre el edificio: lanzar bola o morder con la cizalla
+- `X` o botón **Tamaño 1× / 2×**: duplicar el tamaño y potencia de la maquinaria (`2×`)
 - `Tab` o `1` / `2`: cambiar de máquina en mitad de la partida sin perder el progreso
 - `C`: cambiar modo de cámara (`Seguimiento`, `Brazo / Cabina`, `Panorámica`, `A pie de obra`)
 - `M`: activar o silenciar el audio procedimental
+
+### Móvil y tablet (vertical y horizontal)
+- **Joystick izquierdo (Orugas)**: mueve y gira la máquina simultáneamente con el pulgar
+- **Panel táctil derecho**: botones independientes para rotar la torreta (`⟲`/`⟳`), regular altura (`▲`/`▼`) y **Lanzar bola / Morder cizalla**
+- **Pantalla 3D**: arrastra con 1 dedo para orbitar la cámara, pellizca con 2 dedos para hacer zoom y toca directamente sobre una fachada para apuntar el golpe
+- **Botón `1×` / `2×`**: aumenta al doble el tamaño de la máquina en cualquier momento (conservando la escala al cambiar de máquina o escenario)
+- Compatible con instalación directa en pantalla de inicio (PWA) desde Chrome/Safari móvil
 
 ## Ejecución local
 ```bash

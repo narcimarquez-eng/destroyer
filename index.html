@@ -2,8 +2,14 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#12151a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Destroyer 3D — Demolición de Estadios y Monumentos</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./img/icono.svg">
   <link rel="stylesheet" href="./css/estilo.css">
   <script type="importmap">
   {
@@ -39,7 +45,7 @@
   <!-- HUD superior izquierdo: Objetivo, porcentaje de destrucción y telemetría -->
   <section id="hud-progreso" class="hud-panel hud-top-left" aria-label="Progreso de demolición">
     <div class="objetivo-cabecera">
-      <div>
+      <div class="objetivo-titulos">
         <span id="hud-ciudad" class="etiqueta-ciudad">Barcelona</span>
         <h1 id="hud-nombre" class="titulo-objetivo">Spotify Camp Nou</h1>
       </div>
@@ -68,7 +74,7 @@
     <div id="toast-colapso" class="toast-colapso oculto">¡Colapso estructural en cadena!</div>
   </section>
 
-  <!-- HUD superior derecho: Máquina, selector de objetivos, cámara, reinicio y audio -->
+  <!-- HUD superior derecho: Máquina, selector de objetivos, escala 1x/2x, cámara, reinicio y audio -->
   <aside id="hud-acciones" class="hud-panel hud-top-right" aria-label="Acciones y maquinaria">
     <div class="maquinas-selector" role="group" aria-label="Seleccionar máquina">
       <button id="btn-maq-hs8100" class="btn-maquina activo" data-maquina="hs8100" title="Tecla 1">
@@ -89,16 +95,23 @@
 
     <div class="herramientas-fila">
       <button id="btn-abrir-objetivos" class="btn-util btn-destacado" title="Cambiar escenario o cargar GLB (Tecla O)">
-        Objetivos / + GLB
+        <span class="solo-pc">Objetivos / + GLB</span>
+        <span class="solo-movil">Objetivos</span>
+      </button>
+      <button id="btn-escala" class="btn-util btn-escala" title="Cambiar tamaño de la maquinaria 1× / 2× (Tecla X)" aria-pressed="false">
+        <span class="solo-pc">Tamaño: </span><strong id="txt-escala-val">1×</strong>
       </button>
       <button id="btn-camara" class="btn-util" title="Cambiar cámara (Tecla C)">
-        Cámara: Seguimiento
+        <span id="txt-camara-pc" class="solo-pc">Cámara: Seguimiento</span>
+        <span class="solo-movil">Cám</span>
       </button>
       <button id="btn-reiniciar" class="btn-util" title="Reconstruir el objetivo actual">
-        Reiniciar
+        <span class="solo-pc">Reiniciar</span>
+        <span class="solo-movil">↺</span>
       </button>
       <button id="btn-sonido" class="btn-util btn-icono" title="Activar o silenciar sonido (Tecla M)" aria-pressed="false">
-        Audio: ON
+        <span id="txt-sonido-pc" class="solo-pc">Audio: ON</span>
+        <span id="txt-sonido-movil" class="solo-movil">ON</span>
       </button>
     </div>
   </aside>
@@ -115,13 +128,14 @@
     </div>
   </div>
 
-  <!-- HUD inferior: Botonera táctil / acción rápida + atajos de teclado -->
+  <!-- HUD inferior de escritorio: atajos y botones rápidos -->
   <footer id="hud-controles" class="hud-panel hud-bottom-bar" aria-label="Controles de conducción y demolición">
     <div class="controles-teclas">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Orugas</span>
       <span><kbd>Q</kbd><kbd>E</kbd> Torreta</span>
       <span><kbd>R</kbd><kbd>F</kbd> Altura</span>
       <span><kbd>Espacio</kbd> / Clic Golpear</span>
+      <span><kbd>X</kbd> Tamaño 2×</span>
       <span><kbd>Tab</kbd> Máquina</span>
       <span><kbd>C</kbd> Cámara</span>
     </div>
@@ -131,6 +145,26 @@
       <button id="btn-bajar" class="btn-util" data-hold="down">Bajar (F)</button>
     </div>
   </footer>
+
+  <!-- Cabina táctil para móvil (joystick izquierdo + torreta/altura/demolición derecha) -->
+  <div id="controles-movil" class="controles-movil" aria-label="Controles táctiles móviles">
+    <div id="joystick-orugas" class="joystick-base" role="application" aria-label="Joystick de orugas">
+      <span class="joy-marca joy-up">▲</span>
+      <span class="joy-marca joy-down">▼</span>
+      <span class="joy-marca joy-left">◄</span>
+      <span class="joy-marca joy-right">►</span>
+      <div id="joystick-perilla" class="joystick-perilla"></div>
+      <span class="joystick-etiqueta">ORUGAS</span>
+    </div>
+
+    <div id="panel-tactil-der" class="panel-tactil-der">
+      <button id="btn-mov-izq" class="btn-tactil" type="button">⟲ Torreta</button>
+      <button id="btn-mov-der" class="btn-tactil" type="button">Torreta ⟳</button>
+      <button id="btn-mov-subir" class="btn-tactil" type="button">▲ Altura</button>
+      <button id="btn-mov-bajar" class="btn-tactil" type="button">▼ Altura</button>
+      <button id="btn-mov-atacar" class="btn-tactil-demoler" type="button">Lanzar bola</button>
+    </div>
+  </div>
 
   <!-- Panel lateral de Objetivos y carga de archivos GLB personalizados -->
   <div id="drawer-objetivos" class="drawer-backdrop oculto" aria-hidden="true">
@@ -147,7 +181,7 @@
 
       <section class="carga-local-box">
         <h3>Cargar tu propio edificio o monumento (.glb)</h3>
-        <p>Selecciona un archivo GLB de tu ordenador o arrástralo directamente a cualquier parte de la pantalla.</p>
+        <p>Selecciona un archivo GLB de tu dispositivo o arrástralo directamente a cualquier parte de la pantalla.</p>
 
         <div class="form-carga-grid">
           <label class="campo">
@@ -166,7 +200,7 @@
         </div>
 
         <label class="zona-drop-boton">
-          <input id="input-archivo-glb" type="file" accept=".glb" hidden>
+          <input id="input-archivo-glb" type="file" accept=".glb,model/gltf-binary,application/octet-stream" hidden>
           <span>Elegir archivo .glb o arrastrarlo aquí</span>
         </label>
         <div id="estado-carga-local" class="estado-carga-local"></div>

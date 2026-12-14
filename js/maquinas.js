@@ -101,6 +101,7 @@ export class DemolitionMachine {
     this.attackCooldown = 0;
     this.impactCooldown = 0;
     this.shearTimer = 0;
+    this.escalaUsuario = 1.0;
     this.disposed = false;
     this.createdMaterials = [];
     this.createdGeometries = [];
@@ -308,6 +309,40 @@ export class DemolitionMachine {
       this.createdGeometries.push(tipGlowGeom);
       this.createdMaterials.push(tipGlowMat);
     }
+
+    if (this.escalaUsuario !== 1) {
+      this.root.scale.setScalar(this.escalaUsuario);
+      if (this.ballMesh) this.ballMesh.scale.setScalar(this.escalaUsuario);
+      if (this.tipo === 'bola') this.sincronizarPendulo();
+    }
+  }
+
+  setEscala(factor, edificio = null) {
+    const anterior = this.escalaUsuario || 1.0;
+    const nuevo = Math.max(1.0, Math.min(2.5, Number(factor) || 1.0));
+    this.escalaUsuario = nuevo;
+    this.root.scale.setScalar(nuevo);
+
+    if (edificio && nuevo > anterior) {
+      let px = this.root.position.x;
+      let pz = this.root.position.z;
+      for (let i = 0; i < 4; i++) {
+        const col = edificio.colisionarCirculo(px, pz, 4.0 * nuevo);
+        if (!col.hit) break;
+        px = THREE.MathUtils.clamp(px + col.pushX, -288, 288);
+        pz = THREE.MathUtils.clamp(pz + col.pushZ, -288, 288);
+      }
+      this.root.position.set(px, 0, pz);
+    }
+
+    if (this.tipo === 'bola') {
+      if (this.ballMesh) {
+        this.ballMesh.scale.setScalar(nuevo);
+      }
+      const ratio = nuevo / anterior;
+      this.cableLength = THREE.MathUtils.clamp(this.cableLength * ratio, 6.0 * nuevo, 21.8 * nuevo);
+      this.sincronizarPendulo();
+    }
   }
 
   colocarEn(x, z, rotY = Math.PI) {
@@ -325,8 +360,10 @@ export class DemolitionMachine {
 
   sincronizarPendulo() {
     this.root.updateMatrixWorld(true);
+    const s = this.escalaUsuario;
+    const effBallR = this.ballRadius * s;
     const tipWorld = this.cableTipLocal.clone().applyMatrix4(this.turretGroup.matrixWorld);
-    this.ballPos.set(tipWorld.x, Math.max(this.ballRadius + 0.25, tipWorld.y - this.cableLength), tipWorld.z);
+    this.ballPos.set(tipWorld.x, Math.max(effBallR + 0.25, tipWorld.y - this.cableLength), tipWorld.z);
     this.ballPrevPos.copy(this.ballPos);
     this.ballVel.set(0, 0, 0);
     if (this.ballMesh) this.ballMesh.position.copy(this.ballPos);
@@ -335,14 +372,16 @@ export class DemolitionMachine {
 
   _actualizarCables(tipWorld) {
     if (!this.hoistCable || !this.dragCable) return;
+    const s = this.escalaUsuario;
+    const effBallR = this.ballRadius * s;
     const up = new THREE.Vector3(0, 1, 0);
 
     // Cable de izado: punta de pluma -> anilla superior de la bola
-    const ballTop = this.ballPos.clone().add(new THREE.Vector3(0, this.ballRadius * 0.9, 0));
+    const ballTop = this.ballPos.clone().add(new THREE.Vector3(0, effBallR * 0.9, 0));
     const vHoist = new THREE.Vector3().subVectors(ballTop, tipWorld);
     const lenHoist = Math.max(0.2, vHoist.length());
     this.hoistCable.position.copy(tipWorld).addScaledVector(vHoist, 0.5);
-    this.hoistCable.scale.set(1, lenHoist, 1);
+    this.hoistCable.scale.set(s, lenHoist, s);
     this.hoistCable.quaternion.setFromUnitVectors(up, vHoist.normalize());
 
     // Cable de tiro (dragline): guía frontal -> bola
@@ -350,7 +389,7 @@ export class DemolitionMachine {
     const vDrag = new THREE.Vector3().subVectors(this.ballPos, fairWorld);
     const lenDrag = Math.max(0.2, vDrag.length());
     this.dragCable.position.copy(fairWorld).addScaledVector(vDrag, 0.5);
-    this.dragCable.scale.set(1, lenDrag, 1);
+    this.dragCable.scale.set(s, lenDrag, s);
     this.dragCable.quaternion.setFromUnitVectors(up, vDrag.normalize());
   }
 
@@ -366,6 +405,7 @@ export class DemolitionMachine {
     if (this.tipo !== 'bola') return;
     if (this.attackCooldown > 0) return;
 
+    const s = this.escalaUsuario;
     this.attackCooldown = 0.68;
     this.whipTimer = 0.42;
 
@@ -390,19 +430,20 @@ export class DemolitionMachine {
     if (dir.lengthSq() < 0.001) dir.set(0, 0, -1);
     dir.normalize();
 
-    const impulso = 32 + this.chargePower * 22;
+    const impulso = (32 + this.chargePower * 22) * (1 + (s - 1) * 0.45);
     this.ballVel.addScaledVector(dir, impulso);
     this.chargePower = 0;
   }
 
   update(dt, controles, edificio, extrasDestruibles = []) {
     const dtClamped = Math.min(dt, 0.05);
+    const s = this.escalaUsuario;
     this.attackCooldown = Math.max(0, this.attackCooldown - dtClamped);
     this.impactCooldown = Math.max(0, this.impactCooldown - dtClamped);
 
     // 1. Locomoción sobre orugas (W/S avance, A/D giro)
     const turbo = controles.turbo ? 1.55 : 1.0;
-    const vMax = (Number(this.config.velocidadAvance) || 7.2) * turbo;
+    const vMax = (Number(this.config.velocidadAvance) || 7.2) * turbo * (1 + (s - 1) * 0.45);
     const targetSpeed = controles.avance * vMax;
     this.moveSpeed = THREE.MathUtils.lerp(this.moveSpeed, targetSpeed, dtClamped * 6.0);
 
@@ -421,13 +462,13 @@ export class DemolitionMachine {
       let pz = THREE.MathUtils.clamp(nextZ, -290, 290);
 
       if (edificio) {
-        const col = edificio.colisionarCirculo(px, pz, 3.6);
+        const col = edificio.colisionarCirculo(px, pz, 3.6 * s);
         if (col.hit) {
           px += col.pushX;
           pz += col.pushZ;
           // El chasis al embestir un muro débil también transfiere vibración
           if (Math.abs(this.moveSpeed) > 5.0) {
-            edificio.aplicarImpacto(new THREE.Vector3(px + fwdX * 3.5, 2.2, pz + fwdZ * 3.5), 6.2, 22, 'bola');
+            edificio.aplicarImpacto(new THREE.Vector3(px + fwdX * 3.5 * s, 2.2 * s, pz + fwdZ * 3.5 * s), 6.2 * s, 22 * s, 'bola');
           }
         }
       }
@@ -450,7 +491,11 @@ export class DemolitionMachine {
     // 3. Control de altura (R/F) y herramienta
     if (this.tipo === 'bola') {
       if (controles.altura !== 0) {
-        this.cableLength = THREE.MathUtils.clamp(this.cableLength - controles.altura * 8.5 * dtClamped, 6.0, 21.8);
+        this.cableLength = THREE.MathUtils.clamp(
+          this.cableLength - controles.altura * (8.5 * s) * dtClamped,
+          6.0 * s,
+          21.8 * s
+        );
       }
 
       if (controles.atacar) {
@@ -478,8 +523,8 @@ export class DemolitionMachine {
         if (this.shearTimer <= 0) {
           this.shearTimer = 0.14;
           let impactoAlgo = false;
-          const radio = Number(this.config.radioImpacto) || 10.5;
-          const fuerza = 62 * (Number(this.config.potencia) || 1.15);
+          const radio = (Number(this.config.radioImpacto) || 10.5) * (1 + (s - 1) * 0.75);
+          const fuerza = 62 * (Number(this.config.potencia) || 1.15) * (1 + (s - 1) * 0.8);
 
           if (edificio) {
             const res = edificio.aplicarImpacto(shearTip, radio, fuerza, 'cizalla');
@@ -507,12 +552,14 @@ export class DemolitionMachine {
     }
 
     if (this.sonido) {
-      const carga = Math.min(1, (Math.abs(this.moveSpeed) / 9 + Math.abs(this.turretAngVel) / 1.4 + (controles.atacar ? 0.5 : 0)));
+      const carga = Math.min(1, (Math.abs(this.moveSpeed) / (9 * s) + Math.abs(this.turretAngVel) / 1.4 + (controles.atacar ? 0.5 : 0)));
       this.sonido.actualizarMotor(carga);
     }
   }
 
   _actualizarFisicaPendulo(dt, edificio, extrasDestruibles) {
+    const s = this.escalaUsuario;
+    const effBallR = this.ballRadius * s;
     const tipWorld = this.cableTipLocal.clone().applyMatrix4(this.turretGroup.matrixWorld);
     this.ballPrevPos.copy(this.ballPos);
 
@@ -534,12 +581,12 @@ export class DemolitionMachine {
     }
 
     // Suelo de seguridad para la bola
-    const minY = this.ballRadius + 0.25;
+    const minY = effBallR + 0.25;
     if (this.ballPos.y < minY) {
       this.ballPos.y = minY;
       if (this.ballVel.y < -3.0) {
         this.ballVel.y *= -0.35;
-        if (this.efectos) this.efectos.emitirImpacto(new THREE.Vector3(this.ballPos.x, 0.3, this.ballPos.z), 0.7, 0x8e8679, 'bola');
+        if (this.efectos) this.efectos.emitirImpacto(new THREE.Vector3(this.ballPos.x, 0.3, this.ballPos.z), 0.7 * s, 0x8e8679, 'bola');
       } else {
         this.ballVel.y = 0;
       }
@@ -550,20 +597,21 @@ export class DemolitionMachine {
     if (this.ballMesh) {
       this.ballMesh.position.copy(this.ballPos);
       // Leve giro visual de la bola acorde a la velocidad lineal
-      this.ballMesh.rotation.z -= this.ballVel.x * dt * 0.25;
-      this.ballMesh.rotation.x += this.ballVel.z * dt * 0.25;
+      this.ballMesh.rotation.z -= this.ballVel.x * dt * (0.25 / s);
+      this.ballMesh.rotation.x += this.ballVel.z * dt * (0.25 / s);
     }
     this._actualizarCables(tipWorld);
 
     // Impacto cinético contra el monumento / edificio y casas destruibles del entorno
     const speed = this.ballVel.length();
     if (speed > 4.2 && this.impactCooldown <= 0) {
-      const radio = Number(this.config.radioImpacto) || 14.0;
-      const fuerza = Math.min(260, (speed * 6.8 + 42) * (Number(this.config.potencia) || 1.35));
+      const radio = (Number(this.config.radioImpacto) || 14.0) * (1 + (s - 1) * 0.75);
+      const radioGolpe = Math.min(radio, (6.8 + speed * 0.28) * (1 + (s - 1) * 0.65));
+      const fuerza = Math.min(440, (speed * 6.8 + 42) * (Number(this.config.potencia) || 1.35) * (1 + (s - 1) * 0.85));
       let golpeado = false;
 
       if (edificio) {
-        const res = edificio.aplicarImpacto(this.ballPos, Math.min(radio, 6.8 + speed * 0.28), fuerza, 'bola');
+        const res = edificio.aplicarImpacto(this.ballPos, radioGolpe, fuerza, 'bola');
         if (res.afectados > 0) {
           golpeado = true;
         }
@@ -571,7 +619,7 @@ export class DemolitionMachine {
 
       for (const extra of extrasDestruibles) {
         if (extra.destroyed) continue;
-        if (extra.pos.distanceTo(this.ballPos) < 4.5 + extra.radius) {
+        if (extra.pos.distanceTo(this.ballPos) < 4.5 * s + extra.radius) {
           extra.hp -= fuerza;
           golpeado = true;
           if (extra.hp <= 0 && extra.alDestruir) extra.alDestruir();
@@ -580,7 +628,7 @@ export class DemolitionMachine {
 
       if (golpeado) {
         this.impactCooldown = 0.24;
-        if (this.sonido) this.sonido.reproducirGolpeBola(Math.min(1.6, speed / 22));
+        if (this.sonido) this.sonido.reproducirGolpeBola(Math.min(1.8, (speed / 22) * (1 + (s - 1) * 0.35)));
         // Rebote realista de la bola contra la masa del edificio
         this.ballVel.multiplyScalar(-0.34);
         this.ballVel.y += 2.8;
@@ -598,7 +646,8 @@ export class DemolitionMachine {
         carga: this.chargePower,
       };
     }
-    const alcance = Math.round((24.4 + (-this.boomPitch) * 26) * 10) / 10;
+    const alturaReal = Math.max(0, this.obtenerPosicionHerramienta().y);
+    const alcance = Math.round(alturaReal * 10) / 10;
     return {
       indicadorEtiqueta: 'Altura de cizalla',
       indicadorValor: `${alcance.toFixed(1)} m`,
